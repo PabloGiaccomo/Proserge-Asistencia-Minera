@@ -1,0 +1,42 @@
+.app-flash-toast {
+    position: fixed;
+    right: max(16px, env(safe-area-inset-right));
+    bottom: calc(24px + env(safe-area-inset-bottom));
+    z-index: 1450;
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    width: min(420px, calc(100vw - 32px));
+    padding: 14px;
+    border: 1px solid #a7dfca;
+    border-left: 4px solid #059669;
+    border-radius: 12px;
+    background: #fff;
+    color: #065f46;
+    box-shadow: 0 12px 32px rgb(15 23 42 / 18%);
+    font-size: 14px;
+    line-height: 1.5;
+}
+
+.app-flash-toast-icon { flex-shrink: 0; font-weight: 800; }
+.app-flash-toast-message { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.app-flash-toast-close {
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+    width: 32px;
+    height: 32px;
+    margin: -4px -4px -4px 0;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: #065f46;
+    font-size: 24px;
+    cursor: pointer;
+}
+.app-flash-toast-close:hover { background: #ecfdf5; }
+.app-flash-toast-close:focus-visible { outline: 2px solid #059669; outline-offset: 2px; }
+
+@media (max-width: 1023px) {
+    .app-flash-toast { bottom: calc(88px + env(safe-area-inset-bottom)); }
+}

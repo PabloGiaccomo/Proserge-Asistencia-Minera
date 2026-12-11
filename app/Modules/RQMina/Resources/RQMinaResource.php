@@ -109,6 +109,7 @@ class RQMinaResource extends JsonResource
                 'sector' => $activity->sector,
                 'area' => $activity->area,
                 'ait_trabajo' => $activity->ait_trabajo,
+                'ot_obligatorio' => $activity->ot_obligatorio,
                 'detalle_trabajos_relevantes' => $activity->detalle_trabajos_relevantes,
                 'supervisor_campo_dia' => $activity->supervisor_campo_dia,
                 'supervisor_campo_noche' => $activity->supervisor_campo_noche,

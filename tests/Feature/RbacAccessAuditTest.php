@@ -2,7 +2,10 @@
 
 namespace Tests\Feature;
 
+use App\Models\Mina;
+use App\Models\Oficina;
 use App\Models\Rol;
+use App\Models\Taller;
 use App\Models\Usuario;
 use App\Modules\Evaluaciones\Policies\EvaluacionesPolicy;
 use App\Modules\Seguridad\Services\AdminProtectionService;
@@ -114,6 +117,54 @@ class RbacAccessAuditTest extends TestCase
         $this->withToken($token)->getJson('/api/v1/auth/me')->assertStatus(401);
         DB::table('auth_tokens')->where('usuario_id', $user->id)->update(['expires_at' => now()->addHour(), 'revoked_at' => now()]);
         $this->withToken($token)->getJson('/api/v1/auth/me')->assertStatus(401);
+    }
+
+    public function test_catalog_reads_keep_their_responses_for_active_api_accounts(): void
+    {
+        $suffix = Str::upper(Str::random(8));
+        $mine = Mina::create(['id' => (string) Str::uuid(), 'nombre' => 'MINA QA '.$suffix, 'unidad_minera' => 'QA']);
+        $stop = $mine->paraderos()->create(['id' => (string) Str::uuid(), 'nombre' => 'PARADERO QA '.$suffix]);
+        $office = Oficina::create(['id' => (string) Str::uuid(), 'nombre' => 'OFICINA QA '.$suffix]);
+        $workshop = Taller::create(['id' => (string) Str::uuid(), 'nombre' => 'TALLER QA '.$suffix]);
+        $account = $this->user(['inicio' => ['ver']]);
+
+        $login = $this->postJson('/api/v1/auth/login', ['email' => $account->email, 'password' => 'audit-test-password'])
+            ->assertOk()
+            ->assertJsonPath('data.token_type', 'Bearer');
+        $this->withToken($login->json('data.access_token'));
+
+        foreach ([
+            ['minas?search='.$suffix.'&estado=activo', 'MINAS_LIST_OK', $mine->id],
+            ['oficinas?estado=activo', 'OFICINAS_LIST_OK', $office->id],
+            ['paraderos?mina_id='.$mine->id, 'PARADEROS_LIST_OK', $stop->id],
+            ['talleres?estado=activo', 'TALLERES_LIST_OK', $workshop->id],
+        ] as [$path, $code, $id]) {
+            $this->getJson('/api/v1/catalogos/'.$path)
+                ->assertOk()
+                ->assertJsonPath('code', $code)
+                ->assertJsonFragment(['id' => $id]);
+        }
+
+        $this->getJson('/api/v1/catalogos/minas?search='.Str::uuid())->assertOk()->assertJsonCount(0, 'data');
+        $this->getJson('/api/v1/catalogos/paraderos?mina_id='.Str::uuid())->assertOk()->assertJsonCount(0, 'data');
+        $this->getJson('/api/v1/catalogos/oficinas?estado=inactivo')->assertOk()->assertJsonMissing(['id' => $office->id]);
+        $this->getJson('/api/v1/catalogos/talleres?estado=inactivo')->assertOk()->assertJsonMissing(['id' => $workshop->id]);
+
+        $this->getJson('/api/v1/catalogos/minas/'.$mine->id)
+            ->assertOk()
+            ->assertJsonPath('code', 'MINA_SHOW_OK')
+            ->assertJsonPath('data.id', $mine->id)
+            ->assertJsonPath('data.paraderos.0.id', $stop->id);
+
+        $this->getJson('/api/v1/catalogos/minas/'.Str::uuid())
+            ->assertNotFound()
+            ->assertJsonPath('code', 'MINA_NOT_FOUND');
+
+        DB::table('auth_tokens')->where('usuario_id', $account->id)->update(['revoked_at' => now()]);
+
+        $this->getJson('/api/v1/catalogos/minas/'.$mine->id)
+            ->assertUnauthorized()
+            ->assertJsonPath('code', 'AUTH_TOKEN_INVALID');
     }
 
     public function test_inactive_privileged_primary_role_does_not_reappear_through_web_controller(): void

@@ -51,6 +51,8 @@ use App\Modules\Seguridad\Controllers\PermisoPageController;
 use App\Modules\Seguridad\Controllers\RolPageController;
 use App\Modules\Seguridad\Controllers\UsuarioAltaLoteController;
 use App\Modules\Seguridad\Controllers\UsuarioPageController;
+use App\Modules\System\Controllers\AppearancePageController;
+use App\Modules\System\Controllers\SmtpPageController;
 use App\Modules\Transporte\Controllers\TransportePageController;
 use Illuminate\Support\Facades\Route;
 
@@ -101,6 +103,7 @@ Route::get('/', function () {
 })->name('home');
 
 Route::get('/login', [LoginPageController::class, 'showLoginForm'])->name('login');
+Route::get('/img/logo-empresa/{version}', [AppearancePageController::class, 'logo'])->where('version', '[a-f0-9]{64}')->name('appearance.logo');
 Route::post('/login', [LoginPageController::class, 'login'])->name('login.post');
 Route::post('/logout', [LoginPageController::class, 'logout'])->name('logout');
 
@@ -117,6 +120,11 @@ Route::post('/ficha-colaborador/{token}/datos-borrador', [PublicPersonalFichaCon
 Route::post('/ficha-colaborador/{token}', [PublicPersonalFichaController::class, 'submit'])->name('ficha-colaborador.submit');
 
 Route::middleware('web.auth')->group(function (): void {
+    Route::get('/configuracion/apariencia', [AppearancePageController::class, 'edit'])->middleware('web.permission:apariencia,ver')->name('appearance.edit');
+    Route::put('/configuracion/apariencia', [AppearancePageController::class, 'update'])->middleware('web.permission:apariencia,actualizar')->name('appearance.update');
+    Route::get('/configuracion/smtp', [SmtpPageController::class, 'edit'])->middleware('web.permission:smtp,ver')->name('smtp.edit');
+    Route::put('/configuracion/smtp', [SmtpPageController::class, 'update'])->middleware('web.permission:smtp,actualizar')->name('smtp.update');
+    Route::post('/configuracion/smtp/probar', [SmtpPageController::class, 'test'])->middleware('web.permission:smtp,probar')->name('smtp.test');
     // Inicio - Home principal
     Route::get('/inicio', [PersonalPageController::class, 'home'])->middleware('web.permission:inicio,ver')->name('inicio');
 
@@ -363,6 +371,7 @@ Route::middleware('web.auth')->group(function (): void {
     Route::post('/epps/operaciones/{operation}/anular', [EppOperationPageController::class, 'annul'])->middleware('web.permission:epps,anular')->name('epps.operations.annul');
     Route::get('/epps/operaciones/{operation}', [EppOperationPageController::class, 'show'])->middleware('web.permission:epps,ver_operaciones')->name('epps.operations.show');
     Route::get('/epps/personal/buscar', [EppPageController::class, 'buscarPersonal'])->middleware('web.permission:epps,ver')->name('epps.personal.buscar');
+    Route::get('/epps/kardex/trabajadores', [EppPageController::class, 'buscarPersonalKardex'])->middleware('web.permission:epps,ver')->name('epps.kardex.workers');
     Route::get('/epps/entregas/ultima', [EppPageController::class, 'ultimaEntrega'])->middleware('web.permission:epps,ver')->name('epps.entregas.ultima');
     Route::get('/epps/kardex', [EppPageController::class, 'kardexPersonal'])->middleware('web.permission:epps,ver')->name('epps.kardex.show');
     Route::get('/epps/kardex/descargar', [EppPageController::class, 'descargarKardex'])->middleware('web.permission:epps,ver')->name('epps.kardex.download');
@@ -404,6 +413,9 @@ Route::middleware('web.auth')->group(function (): void {
     Route::post('/rq-mina/{rqMina}/dashboard/recalcular', [ParadaDashboardController::class, 'recalculate'])->middleware('web.permission:rq_mina,actualizar')->name('rq-mina.dashboard.recalculate');
     Route::get('/rq-mina/{rqMina}/dashboard/exportar-excel', [ParadaDashboardController::class, 'export'])->middleware('web.permission:rq_mina,ver')->name('rq-mina.dashboard.export');
     Route::get('/rq-mina/{rqMina}/dashboard/imprimir', [ParadaDashboardController::class, 'print'])->middleware('web.permission:rq_mina,ver')->name('rq-mina.dashboard.print');
+    Route::get('/rq-mina/{id}/exportar-excel', [RQMinaPageController::class, 'export'])
+        ->middleware(['web.permission:rq_mina,ver', 'web.permission:rq_mina,exportar'])
+        ->name('rq-mina.export');
     Route::get('/rq-mina/{id}', [RQMinaPageController::class, 'show'])->middleware('web.permission:rq_mina,ver')->name('rq-mina.show');
 
     // RQ Proserge
@@ -464,6 +476,11 @@ Route::middleware('web.auth')->group(function (): void {
 
     // Usuarios
     Route::get('/usuarios', [UsuarioPageController::class, 'index'])->middleware('web.permission:usuarios,ver')->name('usuarios.index');
+    Route::prefix('usuarios/asignar-roles')->middleware(['web.permission:usuarios,ver', 'web.permission:usuarios,asignar'])->group(function (): void {
+        Route::get('/', [\App\Modules\Seguridad\Controllers\BulkRoleAssignmentController::class, 'index'])->name('usuarios.asignar-roles.index');
+        Route::post('/vista-previa', [\App\Modules\Seguridad\Controllers\BulkRoleAssignmentController::class, 'preview'])->name('usuarios.asignar-roles.preview');
+        Route::post('/confirmar', [\App\Modules\Seguridad\Controllers\BulkRoleAssignmentController::class, 'confirm'])->name('usuarios.asignar-roles.confirm');
+    });
     Route::get('/usuarios/crear', [UsuarioPageController::class, 'create'])->middleware('web.permission:usuarios,crear')->name('usuarios.create');
     Route::get('/usuarios/buscar-trabajadores', [UsuarioPageController::class, 'buscarTrabajadores'])->middleware('web.permission:usuarios,crear')->name('usuarios.buscar-trabajadores');
     Route::middleware(['web.permission:usuarios,crear', 'web.permission:usuarios,asignar'])->group(function (): void {
@@ -569,6 +586,7 @@ Route::middleware('web.auth')->group(function (): void {
     Route::post('/evaluaciones/supervisores/{id}/seguimiento', [EvaluacionDesempenoPageController::class, 'followUpSupervisor'])->middleware('web.permission:evaluaciones,editar|actualizar')->whereUuid('id')->name('evaluaciones.supervisores.seguimiento');
     Route::post('/evaluaciones/residentes', [EvaluacionDesempenoPageController::class, 'storeResident'])->middleware('web.permission:evaluaciones,evaluar_residentes')->name('evaluaciones.residentes.store');
     Route::put('/evaluaciones/desempeno/{id}', [EvaluacionDesempenoPageController::class, 'update'])->middleware('web.permission:evaluaciones,actualizar')->name('evaluaciones.desempeno.update');
+    Route::delete('/evaluaciones/desempeno/{id}', [EvaluacionDesempenoPageController::class, 'destroy'])->middleware('web.permission:evaluaciones,eliminar')->whereUuid('id')->name('evaluaciones.desempeno.destroy');
 
     Route::put('/usuarios/{usuarioId}/mina-scope', [UsuarioPageController::class, 'syncScope'])->middleware('web.permission:usuarios,scope')->name('usuarios.scope-update');
     Route::put('/usuarios/{usuarioId}/scope', [UsuarioPageController::class, 'syncScope'])->middleware('web.permission:usuarios,scope')->name('usuarios.scope.sync');

@@ -24,7 +24,10 @@ class UsuarioAltaLoteService
 
     private const TABLE = 'usuario_alta_lotes';
 
-    public function __construct(private readonly NotificationService $notifications) {}
+    public function __construct(
+        private readonly NotificationService $notifications,
+        private readonly SpatieRoleProjection $roleProjection,
+    ) {}
 
     public static function canCreate(?Usuario $actor): bool
     {
@@ -48,7 +51,7 @@ class UsuarioAltaLoteService
         $hasState = Schema::hasColumn('usuarios', 'estado');
 
         try {
-            $result = DB::transaction(function () use ($actor, $lotId, $roleId, $state, $rows, $fingerprint, $hasState): array {
+            $result = $this->roleProjection->mutate(function () use ($actor, $lotId, $roleId, $state, $rows, $fingerprint, $hasState): array {
                 DB::table(self::TABLE)->insertOrIgnore([
                     'id' => $lotId,
                     'actor_id' => $actor->id,

@@ -253,8 +253,13 @@ sin recarga completa, descarta respuestas obsoletas y permite reintentar.
 Se omite el bloque tecnico sin borrar operaciones, evidencia o constancias.
 `EppDeliveryDeclaration` centraliza el texto/version congelados antes de firmar
 nuevas entregas. `app/Shared/Support/SearchTerms.php` unifica busquedas por
-palabras sin orden en EPP y Logistica. `EppService::pageData` filtra la mina por
-paradas RQ solapadas, conservando el alcance autorizado del usuario.
+palabras sin orden en EPP y Logistica. `EppService::pageData` filtra por
+`epp_entregas.mina_destino_id`, sin depender de Parada, y conserva el alcance
+autorizado del usuario. `EppDeliverySignatureService` congela el destino en
+la evidencia; `EppKardexFilterRequest` comparte mina/fechas con la descarga.
+`resources/js/modules/epp-kardex.js` controla filtros y paginacion del kardex.
+El uso acumulado del EPP incluye sus periodos entre minas y no se reduce por
+el filtro de destino. Ver `docs/EPP_FIRMA_OPERATIVA.md`.
 
 En Identificacion de items, `LogisticaDashboardService::identityRows` combina
 el catalogo registrado y el aprendido de paradas sin duplicados. `pageData`

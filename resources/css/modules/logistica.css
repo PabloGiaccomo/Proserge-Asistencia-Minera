@@ -3337,3 +3337,16 @@
 .lgt-page :is(p, small, td, .lgt-subtitle, .lgt-card-header p, .epp-panel-header p) {
     font-weight: 400 !important;
 }
+.lgt-kardex-export-range > label {
+    flex: 1 1 160px;
+    min-width: 0;
+    max-width: 100%;
+}
+
+.lgt-kardex-export-range input,
+.lgt-kardex-export-range select {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+}

@@ -3,14 +3,6 @@
 @section('title', 'Ingresos - Proserge')
 
 @section('content')
-@php
-    $ingresoPermissions = session('user.permissions', []);
-    $canEditIngresos = \App\Support\Rbac\PermissionMatrix::allowsDirect($ingresoPermissions, 'personal', 'editar');
-    $canUpdateIngresos = \App\Support\Rbac\PermissionMatrix::allowsDirect($ingresoPermissions, 'personal', 'actualizar');
-    $canDeleteIngresos = \App\Support\Rbac\PermissionMatrix::allowsDirect($ingresoPermissions, 'personal', 'eliminar');
-    $canReviewBatch = \App\Support\Rbac\PermissionMatrix::allowsDirect($ingresoPermissions, 'personal_ingresos', 'aprobar');
-@endphp
-
 <div class="module-page ingresos-page">
     <div class="ingresos-header">
         <div>
@@ -77,14 +69,18 @@
         </div>
     </section>
 
-    <section class="ingresos-card">
+    <section class="ingresos-card" data-ingresos-inbox>
         <div class="ingresos-card-header">
             <div>
                 <h2 class="ingresos-card-title">Bandeja de fichas recibidas</h2>
-                <p class="page-subtitle">{{ $rowsTotal }} ficha(s) en la bandeja.</p>
+                <p class="page-subtitle" id="ingresos-result-count" role="status">{{ $rowsTotal }} ficha(s) en la bandeja.</p>
             </div>
             @if($canReviewBatch)
-                <button class="btn btn-primary" id="review-ingreso-batch" type="button" disabled>Revisar seleccionadas</button>
+                <div class="ingresos-batch-controls">
+                    <span id="ingresos-selection-note" class="ingresos-secondary" role="status"></span>
+                    <button class="btn btn-outline btn-sm" id="clear-ingreso-batch" type="button" hidden>Limpiar selección</button>
+                    <button class="btn btn-primary btn-sm" id="review-ingreso-batch" type="button" disabled>Revisar seleccionadas</button>
+                </div>
             @endif
         </div>
         <div class="ingresos-body">
@@ -105,115 +101,26 @@
                     <button class="btn btn-primary" type="submit">Filtrar</button>
                 </div>
             </form>
+            <p class="ingresos-filter-error" id="ingresos-filter-error" role="alert" hidden></p>
         </div>
         <div class="ingresos-table-wrap">
             <table class="ingresos-table">
                 <thead>
                     <tr>
-                        <th>Trabajador</th>
-                        <th>Documento</th>
-                        <th>Puesto</th>
-                        <th>Correo / telefono</th>
-                        <th>Estado</th>
-                        <th>Fecha envio</th>
-                        <th>Acciones</th>
+                        @if($canReviewBatch)
+                            <th scope="col" class="ingresos-select-cell"><span class="sr-only">Selección</span></th>
+                        @endif
+                        <th scope="col" class="ingresos-worker-cell">Trabajador</th>
+                        <th scope="col">Documento</th>
+                        <th scope="col">Puesto</th>
+                        <th scope="col">Correo / teléfono</th>
+                        <th scope="col">Estado</th>
+                        <th scope="col">Fecha de envío</th>
+                        <th scope="col" class="ingresos-actions-cell">Acciones</th>
                     </tr>
                 </thead>
-                <tbody>
-                    @forelse($rows as $ingreso)
-                        @php
-                            $data = is_array($ingreso->datos_json) ? $ingreso->datos_json : [];
-                            $name = trim(collect([$data['apellido_paterno'] ?? '', $data['apellido_materno'] ?? '', $data['nombres'] ?? ''])->filter()->implode(' '));
-                            $statusClass = $ingresosService->statusClass((string) $ingreso->estado);
-                            $existing = $ingreso->personalExistente ?: $ingreso->personalCreado;
-                            $isUpdate = $ingreso->proposito === \App\Modules\Personal\Support\PersonalIngresoPurpose::ACTUALIZACION;
-                            if ($isUpdate) {
-                                $name = $existing?->nombre_completo ?? '';
-                            }
-                            $locked = in_array($ingreso->estado, ['ACEPTADA', 'CONTRATO_NO_FIRMADO'], true);
-                        @endphp
-                        <tr>
-                            <td>
-                                @if($canReviewBatch && in_array($ingreso->estado, ['FICHA_RECIBIDA', 'FALTA_REVISION'], true))
-                                    <label class="ingresos-batch-select">
-                                        <input type="checkbox" data-ingreso-batch="{{ $ingreso->id }}" data-nombre="{{ $ingreso->personalExistente?->nombre_completo ?: $name }}" data-proposito="{{ $ingreso->proposito ?? 'ALTA' }}">
-                                        Seleccionar
-                                    </label>
-                                @endif
-                                <strong>{{ $name !== '' ? $name : 'Sin nombre' }}</strong>
-                                @if($isUpdate)
-                                    <span class="ingresos-existing">Actualización</span>
-                                @endif
-                                @if($existing)
-                                    <span class="ingresos-existing">Trabajador existente</span>
-                                @endif
-                            </td>
-                            <td>{{ $ingreso->tipo_documento }} {{ $ingreso->numero_documento }}</td>
-                            <td>{{ $data['puesto'] ?? '-' }}</td>
-                            <td>
-                                {{ $data['correo'] ?? '-' }}<br>
-                                <span class="page-subtitle">{{ $data['telefono'] ?? '-' }}</span>
-                            </td>
-                            <td>
-                                <span class="ingresos-status {{ $statusClass }}">
-                                    @if($isUpdate)
-                                        {{ match ($ingreso->estado) {
-                                            'ACEPTADA' => 'Actualización aceptada',
-                                            'OBSERVADO' => 'Actualización observada',
-                                            default => 'Actualización recibida',
-                                        } }}
-                                    @else
-                                        {{ $ingresosService->statusLabel((string) $ingreso->estado) }}
-                                    @endif
-                                </span>
-                                @if($isUpdate && $ingreso->estado === 'FICHA_RECIBIDA' && ($ingreso->completitud_json['complete'] ?? false))
-                                    <div class="page-subtitle">Completa para revisión</div>
-                                @endif
-                            </td>
-                            <td>{{ optional($ingreso->submitted_at)->format('d/m/Y H:i') ?: '-' }}</td>
-                            <td>
-                                <div class="ingresos-actions">
-                                    @if($isUpdate)
-                                        <a class="btn btn-outline btn-sm" href="{{ route('personal.ingresos.actualizacion.show', $ingreso->id) }}">Revisar actualización</a>
-                                    @else
-                                    <a class="btn btn-outline btn-sm" href="{{ route('personal.ingresos.show', $ingreso->id) }}">Ver ficha</a>
-                                    @if(!$locked)
-                                        @if($canEditIngresos)
-                                            <a class="btn btn-outline btn-sm" href="{{ route('personal.ingresos.edit', $ingreso->id) }}">Editar</a>
-                                        @endif
-                                        @if($canUpdateIngresos)
-                                        <button
-                                            class="btn btn-primary btn-sm"
-                                            type="button"
-                                            data-open-contract-ingreso
-                                            data-action="{{ route('personal.ingresos.accept', $ingreso->id) }}"
-                                            data-worker="{{ $name !== '' ? $name : 'Sin nombre' }}"
-                                            data-document="{{ trim(($ingreso->tipo_documento ?: 'DNI') . ' ' . $ingreso->numero_documento) }}"
-                                        >Agregar a Personal</button>
-                                        <form method="POST" action="{{ route('personal.ingresos.contract-not-signed', $ingreso->id) }}">
-                                            @csrf
-                                            <button class="btn btn-outline btn-sm" type="submit">No firmo contrato</button>
-                                        </form>
-                                        @endif
-                                        @if($canDeleteIngresos)
-                                        <form method="POST" action="{{ route('personal.ingresos.destroy', $ingreso->id) }}" class="js-delete-ingreso-form">
-                                            @csrf
-                                            @method('DELETE')
-                                            <button class="btn btn-danger btn-sm" type="button" data-open-delete-ingreso>Ficha erronea</button>
-                                        </form>
-                                        @endif
-                                    @elseif($existing)
-                                        <a class="btn btn-outline btn-sm" href="{{ route('personal.edit', $existing->id) }}">Ver en Personal</a>
-                                    @endif
-                                    @endif
-                                </div>
-                            </td>
-                        </tr>
-                    @empty
-                        <tr>
-                            <td colspan="7">No hay fichas recibidas con esos filtros.</td>
-                        </tr>
-                    @endforelse
+                <tbody id="ingresos-results">
+                    @include('personal.fichas.partials.ingresos-rows')
                 </tbody>
             </table>
         </div>

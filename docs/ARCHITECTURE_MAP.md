@@ -1,5 +1,44 @@
 # Mapa de arquitectura actual
 
+## Consultas de lectura y rendimiento
+
+La cabecera y el polling usan `NotificationInboxService::headerSnapshot` para
+preparar contador y lista desde una misma consulta base autorizada, clonada
+antes de aplicar filtros y limite. No se guarda cache de permisos entre
+peticiones. El contador sigue abarcando todos los pendientes autorizados.
+
+`EvaluacionDesempenoService` comparte la consulta de visibilidad entre listado
+y resumen de Perfil; el resumen agrega en SQL sin hidratar el historial. Las
+comparaciones que reemplazan reglas PHP exactas conservan mayusculas y espacios.
+Los indicadores de Bienestar y su resumen de Inicio usan agregacion SQL.
+
+El listado de Usuarios pagina 25 filas en el servidor, conserva filtros en los
+enlaces y ordena por fecha de creacion e ID para estabilizar empates. El total
+mostrado corresponde al filtro completo, no a las filas de la pagina.
+
+Asistencia reutiliza el padron bloqueado y sus marcas mediante mapas dentro de
+la sincronizacion; la lectura de columnas es local a esa llamada. Herramientas
+cuenta grupos sin cargar sus modelos y Transporte carga planes del contexto
+seleccionado. RQ Proserge precarga asignaciones por conjunto antes de calcular
+cobertura; las relaciones ya cargadas se conservan.
+
+El listado de Ingresos mantiene su vinculacion por documento, pero no carga los
+historiales de ficha/contratos/datos de contrato en cada lookup. Las revisiones
+individuales conservan esas relaciones. El listado aun realiza una busqueda
+individual por ficha; no debe describirse como paginado ni de costo constante.
+
+Faltas comparte consulta autorizada entre API, listado y dashboard. La pagina
+web carga modelos completos mediante LIMIT/OFFSET con desempate fecha/ID; sus
+indicadores conservan el filtro completo mediante recorrido de columnas
+primitivas, sin agrupar solo la pagina ni retener toda la coleccion Eloquent.
+El recorrido de indicadores aun escala con el periodo y el buffer del driver.
+
+Logistica prepara un indice local compartido de entregas activas por trabajador
+y articulo de catalogo para cobertura, requerimientos y faltantes. Mantiene
+variantes de identidad, ultima fecha y desempate estable. El indice se rehace
+despues de reducir trabajadores mediante filtros de estado EPP; no sustituye
+los permisos ni los filtros SQL de origen y no persiste entre peticiones.
+
 Este documento complementa `docs/GUIA_TECNICA_TRASPASO.md` y
 `docs/MAPA_ARCHIVOS.md`.
 
@@ -129,6 +168,10 @@ Vistas principales:
 
 - Usuarios, roles y permisos: `Usuario`, `Rol`, `UsuarioRol`,
   `UsuarioMinaScope`, `RoleManagementService`, vistas `seguridad`.
+- Copia de validación de roles en Spatie: `SpatieRoleProjection`, modelos
+  `SpatieRol` y `SpatieUsuario`, tablas `spatie_*` y comando
+  `roles:spatie-sync`. Los controles Web y API todavía consultan
+  `PermissionMatrix`. Operación y estado en `docs/security/authorization-audit.md`.
 - Notificaciones: `NotificationService`, `NotificationInboxService`,
   `NotificationRecipientResolverService`, modelos `Notification*`.
 - `NotificacionesPolicy` valida acceso Web/API y permiso declarado por tipo.
@@ -299,7 +342,9 @@ La descarga operativa usa `EppKardexExcelService` y la plantilla SGC-FOR-59,
 con filas compactadas por fecha, movimiento y lote firmado, sin perder unidades.
 `EppKardexMovementService` comparte la lectura de movimientos con la pantalla;
 `EppKardexTemplateColumns` unifica columnas y `EppKardexRowGrouper` distribuye
-una unidad por columna y fila sin mezclar lotes. Las firmas se normalizan solo
+una unidad por columna y fila sin mezclar lotes. El Excel sigue el orden del
+listado y llena las 28 casillas por hoja desde la columna C, sin huecos entre
+equipos. Las firmas se normalizan solo
 en la copia exportada. Solo se dibuja la ultima firma valida del trabajador
 relacionada con la hoja y el rango en el recuadro inferior, nunca en las filas.
 La pantalla pagina en servidor despues de agrupar (20/50/100). El agrupador
@@ -307,10 +352,17 @@ indexa rangos de cantidad y materializa solo la ventana pedida; la lectura
 de metadatos sigue siendo completa para contar, con origen `lazy(100)`.
 La respuesta paginada omite entregas crudas y el listado tecnico de operaciones;
 el exportador conserva su rango completo y sus controles de evidencia.
+El destino manual de entrega vive en `epp_entregas.mina_destino_id` y su nombre
+snapshot; el resumen firmado conserva `destination`. No reutiliza la mina del
+almacen ni exige Parada. Pantalla y Excel reciben mina/fechas mediante
+`EppKardexFilterRequest` y `EppKardexMovementService`; el agrupador separa
+destinos incluso dentro de un lote de devolucion. El uso acumulado conserva
+los periodos registrados entre minas, independiente del destino filtrado.
 `EppDeliveryDeclaration` versiona el texto incluido en nuevos resumenes firmados.
 `SearchTerms` en Shared centraliza las busquedas por palabras sin orden; no
-reemplaza controles de permiso o alcance. El filtro operativo de mina en EPP
-consulta paradas RQ solapadas con el intervalo de uso, no habilitacion minera.
+reemplaza controles de permiso o alcance. El filtro de unidad minera en EPP
+consulta el destino anotado. El acumulado de uso conserva periodos entre minas;
+su detalle respeta el alcance autorizado, independiente del filtro de destino.
 
 ## Propuestas y operaciones revisadas de RR. HH.
 

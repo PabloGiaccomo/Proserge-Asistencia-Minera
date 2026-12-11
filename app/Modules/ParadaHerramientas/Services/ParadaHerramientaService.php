@@ -16,7 +16,7 @@ use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Mail;
+use App\Modules\System\Services\SmtpSettings;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Str;
@@ -49,9 +49,11 @@ class ParadaHerramientaService
             ->with([
                 'mina:id,nombre',
                 'supervisor:id,nombre_completo,correo',
-                'listaHerramientas:id,rq_mina_id,anio_iso,semana_iso,fecha_limite_envio,estado,enviado_at',
-                'gruposTrabajo:id,rq_mina_id,servicio,turno,fecha',
+                'listaHerramientas' => fn ($listQuery) => $listQuery
+                    ->select(['id', 'rq_mina_id', 'anio_iso', 'semana_iso', 'fecha_limite_envio', 'estado', 'enviado_at'])
+                    ->withCount('grupos'),
             ])
+            ->withCount('gruposTrabajo')
             ->whereNotNull('fecha_inicio');
 
         $this->applyMineScope($query, $usuario);
@@ -377,11 +379,11 @@ class ParadaHerramientaService
         ]);
 
         try {
-            Mail::raw($message, function ($mail) use ($email, $subject): void {
+            app(SmtpSettings::class)->mailer()->raw($message, function ($mail) use ($email, $subject): void {
                 $mail->to($email)->subject($subject);
             });
-        } catch (\Throwable $exception) {
-            return ['ok' => false, 'message' => 'No se pudo enviar el correo: ' . $exception->getMessage()];
+        } catch (\Throwable) {
+            return ['ok' => false, 'message' => 'No se pudo enviar el correo. Revisa la configuración SMTP.'];
         }
 
         return ['ok' => true, 'message' => 'Correo enviado al supervisor responsable: ' . $email];
@@ -527,7 +529,7 @@ class ParadaHerramientaService
             'limite_envio_vencido' => $limiteEnvioVencido,
             'estado_lista' => $estadoLista,
             'enviado_at' => $lista?->enviado_at?->format('Y-m-d H:i:s'),
-            'grupos_count' => $lista?->grupos?->count() ?? $rq->gruposTrabajo->count(),
+            'grupos_count' => (int) ($lista?->grupos_count ?? $rq->grupos_trabajo_count),
             'puede_completar_requerimiento' => $puedeCompletarRequerimiento,
             'puede_actualizar_pedido' => $usuario ? $this->canUpdatePedido($usuario) : false,
         ];

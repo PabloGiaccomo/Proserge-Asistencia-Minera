@@ -58,9 +58,10 @@ class AppServiceProvider extends ServiceProvider
 
             try {
                 $inbox = app(NotificationInboxService::class);
+                $snapshot = $inbox->headerSnapshot($userId, 20);
                 $view->with('notificationsEnabled', true);
-                $view->with('headerUnreadCount', $inbox->unreadCount($userId));
-                $view->with('headerNotifications', $inbox->latestForHeader($userId, 20));
+                $view->with('headerUnreadCount', $snapshot['count']);
+                $view->with('headerNotifications', $snapshot['items']);
             } catch (Throwable) {
                 $view->with('notificationsEnabled', true);
                 $view->with('headerUnreadCount', 0);

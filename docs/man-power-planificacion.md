@@ -1,5 +1,20 @@
 # Man Power: planificacion diaria trazable
 
+## Consulta de paradas y volumen
+
+El listado de paradas calcula asignaciones, grupos y cantidades requeridas en
+tres consultas agrupadas por los IDs previamente filtrados y autorizados.
+No ejecuta agregaciones adicionales por cada parada. Los contadores por fecha
+conservan los extremos inclusivos; los grupos cancelados y las asignaciones
+inactivas no se cuentan. Sin fecha, los contadores diarios coinciden con sus
+totales. La cantidad requerida conserva `cantidad_total` cuando es distinta de
+cero y, en otro caso, suma cantidad y backup.
+
+La regresion `test_listar_paradas_no_agrega_consultas_por_cada_parada` en
+`tests/Feature/ManPowerApiTest.php` verifica el mismo numero de consultas con
+1, 10 y 100 paradas sinteticas. Este control no sustituye medir latencia en el
+hosting: el listado y sus planes todavia se cargan completos dentro del filtro.
+
 ## Cadena de origen
 
 Man Power debe trabajar con esta cadena:

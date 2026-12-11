@@ -15,6 +15,7 @@ use App\Shared\Support\SearchTerms;
 use App\Support\Rbac\MinaScopeAccess;
 use Carbon\Carbon;
 use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
@@ -77,6 +78,9 @@ class EppService
         $search = trim((string) ($filters['q'] ?? ''));
         $estado = strtoupper(trim((string) ($filters['estado'] ?? '')));
         $minaId = trim((string) ($filters['mina_id'] ?? ''));
+        if ($actor) {
+            app(EppScopeService::class)->assertDestinationFilter($actor, $minaId);
+        }
         $eppId = trim((string) ($filters['epp_id'] ?? ''));
         $tipoMovimiento = strtoupper(trim((string) ($filters['tipo_movimiento'] ?? '')));
         $fechaDesde = $this->normalizeDateFilter($filters['fecha_desde'] ?? null);
@@ -89,9 +93,10 @@ class EppService
             ->orderBy('nombre')
             ->get();
         $minas = Mina::query()
+            ->operationalCatalog()
             ->when($actor && ! MinaScopeAccess::isPrivileged($actor), fn ($query) => $query->whereIn('id', $actor->scopesMina()->select('mina_id')))
             ->orderBy('nombre')
-            ->get(['id', 'nombre']);
+            ->get(['id', 'nombre', 'estado']);
 
         $entregas = EppEntrega::query()
             ->when($actor, fn ($query) => app(EppScopeService::class)->scopeDeliveries($query, $actor))
@@ -118,41 +123,34 @@ class EppService
                         });
                 });
             })
-            ->when($minaId !== '', function ($query) use ($minaId, $actor, $minas): void {
-                if ($actor && ! $minas->contains('id', $minaId)) {
-                    $query->whereRaw('1 = 0');
-                }
-                $query->whereExists(function ($usage) use ($minaId): void {
-                    $start = 'COALESCE(usage_detail.fecha_inicio, usage_mine.fecha_inicio)';
-                    $end = 'COALESCE(usage_detail.fecha_fin, usage_mine.fecha_fin, usage_detail.fecha_inicio, usage_mine.fecha_inicio)';
-                    $usage->selectRaw('1')->from('rq_proserge_detalle as usage_detail')
-                        ->join('rq_proserge as usage_rq', 'usage_rq.id', '=', 'usage_detail.rq_proserge_id')
-                        ->leftJoin('rq_mina as usage_mine', 'usage_mine.id', '=', 'usage_rq.rq_mina_id')
-                        ->whereColumn('usage_detail.personal_id', 'epp_entregas.personal_id')
-                        ->whereRaw('COALESCE(usage_rq.mina_id, usage_mine.mina_id) = ?', [$minaId])
-                        ->whereRaw($start.' <= COALESCE(epp_entregas.devuelto_at, ?)', [today()->toDateString()])
-                        ->whereRaw($end.' >= epp_entregas.fecha_entrega')
-                        ->whereRaw($end.' >= '.$start);
-                });
-            })
+            ->when($minaId !== '', fn ($query) => $minaId === 'sin_mina' ? $query->whereNull('mina_destino_id') : $query->where('mina_destino_id', $minaId))
             ->when($eppId !== '', fn ($query) => $query->where('epp_id', $eppId))
             ->when($tipoMovimiento !== '', fn ($query) => $this->applyMovementTypeFilter($query, $tipoMovimiento))
             ->when($fechaDesde, fn ($query) => $query->whereDate(DB::raw('COALESCE(devuelto_at, fecha_entrega)'), '>=', $fechaDesde))
             ->when($fechaHasta, fn ($query) => $query->whereDate(DB::raw('COALESCE(devuelto_at, fecha_entrega)'), '<=', $fechaHasta))
             ->orderByRaw("FIELD(estado, 'ENTREGADO', 'CAMBIADO', 'USO_INCORRECTO', 'PERDIDA_OLVIDO', 'DEVUELTO')")
-            ->latest('fecha_entrega')
-            ->paginate($perPage)
-            ->withQueryString();
+            ->latest('fecha_entrega');
+
+        $counts = (clone $entregas)->reorder()->selectRaw('COALESCE(SUM(COALESCE(cantidad_original, cantidad)), 0) as unidades_entregadas, COUNT(DISTINCT personal_id) as trabajadores')->first();
+        $pending = (clone $entregas)->reorder()->where('estado', 'ENTREGADO')
+            ->where(fn ($query) => $query->where('politica_devolucion_snapshot', 'RETORNABLE')->orWhereNull('politica_devolucion_snapshot'))
+            ->sum(DB::raw('COALESCE(cantidad_pendiente_devolucion, cantidad)'));
+        $entregas = $entregas->paginate($perPage)->withQueryString();
 
         /** @var LengthAwarePaginator $entregas */
+        $assignedWorkers = $actor && $entregas->isNotEmpty()
+            ? app(EppScopeService::class)->scopeWorkers(Personal::query()->whereIn('id', $entregas->pluck('personal_id')->unique()), $actor)->pluck('id')->flip()
+            : collect();
         $entregas->getCollection()->transform(
-            fn (EppEntrega $entrega): array => $this->presentEntrega($entrega, $minaId ?: null)
+            fn (EppEntrega $entrega): array => $this->presentEntrega($entrega, $minaId ?: null, $actor)
+                + ['can_operate_worker' => ! $actor || $assignedWorkers->has($entrega->personal_id)]
         );
 
         return [
             'catalogo' => $catalogo,
             'eppsActivos' => $catalogo->where('estado', EppRegistro::ESTADO_ACTIVO)->values(),
             'minas' => $minas,
+            'conteos' => ['unidades_entregadas' => (int) $counts->unidades_entregadas, 'unidades_pendientes' => (int) $pending, 'trabajadores' => (int) $counts->trabajadores],
             'entregas' => $entregas,
             'filters' => [
                 'q' => $search,
@@ -183,7 +181,7 @@ class EppService
         ];
     }
 
-    public function searchPersonal(string $query, int $limit = 15, ?Usuario $actor = null): array
+    public function searchPersonal(string $query, int $limit = 15, ?Usuario $actor = null, bool $forHistory = false): array
     {
         $query = trim($query);
 
@@ -205,7 +203,9 @@ class EppService
         $exactId = $terms->count() === 1 ? $terms->first() : null;
 
         return Personal::query()
-            ->when($actor, fn ($query) => app(EppScopeService::class)->scopeWorkers($query, $actor))
+            ->when($actor, fn ($query) => $forHistory
+                ? app(EppScopeService::class)->scopeReadableWorkers($query, $actor)
+                : app(EppScopeService::class)->scopeWorkers($query, $actor))
             ->with([
                 'puestoCatalogo:id,nombre',
                 'contratoDatos',
@@ -319,6 +319,27 @@ class EppService
         }
     }
 
+    public function deliveryHistoryItems(string $personalId, Usuario $actor): array
+    {
+        if ($personalId === '') {
+            return [];
+        }
+
+        $scope = app(EppScopeService::class);
+        $scope->assertReadablePersonal($actor, Personal::query()->findOrFail($personalId));
+
+        return $scope->scopeDeliveries(EppEntrega::query(), $actor)
+            ->where('personal_id', $personalId)
+            ->select('epp_id')->selectRaw('MAX(fecha_entrega) as ultima_fecha')
+            ->groupBy('epp_id')->orderByDesc('ultima_fecha')->orderBy('epp_id')
+            ->with('epp:id,nombre')
+            ->get()->map(fn (EppEntrega $delivery): array => [
+                'id' => $delivery->epp_id,
+                'nombre' => $delivery->epp?->nombre ?? 'EPP no encontrado',
+                'fecha_entrega' => $delivery->ultima_fecha ? Carbon::parse($delivery->ultima_fecha)->format('d/m/Y') : '-',
+            ])->all();
+    }
+
     public function lastDeliverySummary(string $personalId, string $eppId = '', ?Usuario $actor = null): ?array
     {
         $personalId = trim($personalId);
@@ -329,7 +350,7 @@ class EppService
         }
 
         if ($actor) {
-            app(EppScopeService::class)->assertPersonalAccess($actor, Personal::query()->findOrFail($personalId));
+            app(EppScopeService::class)->assertReadablePersonal($actor, Personal::query()->findOrFail($personalId));
         }
         $entrega = EppEntrega::query()
             ->when($actor, fn ($query) => app(EppScopeService::class)->scopeDeliveries($query, $actor))
@@ -345,13 +366,14 @@ class EppService
             ->when($eppId !== '', fn ($query) => $query->where('epp_id', $eppId))
             ->orderByDesc('fecha_entrega')
             ->orderByDesc('created_at')
+            ->orderByDesc('id')
             ->first();
 
         if (! $entrega) {
             return null;
         }
 
-        $presented = $this->presentEntrega($entrega);
+        $presented = $this->presentEntrega($entrega, null, $actor);
 
         return [
             'id' => (string) $entrega->id,
@@ -402,31 +424,19 @@ class EppService
         };
     }
 
-    public function personalKardex(string $personalId, ?Usuario $actor = null, ?array $pagination = null): array
+    public function personalKardex(string $personalId, ?Usuario $actor = null, ?array $pagination = null, array $filters = []): array
     {
         $personal = Personal::query()
             ->with(['relacionesMina.mina:id,nombre'])
             ->findOrFail($personalId);
 
-        if ($actor) {
-            app(EppScopeService::class)->assertPersonalAccess($actor, $personal);
-        }
         $rows = $pagination ? collect() : $this->kardexDeliveries($personal->id, $actor)
-            ->map(fn (EppEntrega $entrega): array => $this->presentKardexEntrega($entrega))
+            ->map(fn (EppEntrega $entrega): array => $this->presentKardexEntrega($entrega, $actor))
             ->values();
         $matrixRows = $rows;
         if ($actor) {
-            $columns = EppKardexTemplateColumns::definitions();
-            $matrixRows = collect(app(EppKardexMovementService::class)->events($personal, $actor, '0001-01-01', '9999-12-31'))
-                ->filter(fn ($event) => in_array($event['code'], ['N', 'C', 'I', 'P', 'D'], true))
-                ->map(function ($event) use ($columns) {
-                    $column = EppKardexTemplateColumns::match($event['name'], $columns);
-
-                    return $event + [
-                        'epp' => $column ? trim(preg_replace('/[.…]+/u', '', $column['label'])) : $event['name'],
-                        'epp_id' => $column ? $column['side'].':'.$column['col'] : 'name:'.$event['name'],
-                    ];
-                })->values();
+            $events = app(EppKardexMovementService::class)->events($personal, $actor, $filters['fecha_desde'] ?? '0001-01-01', $filters['fecha_hasta'] ?? '9999-12-31', false, $filters['mina_id'] ?? null);
+            $matrixRows = EppKardexTemplateColumns::identifyEvents($events, EppKardexTemplateColumns::definitions());
         }
         $matrix = $this->buildKardexMatrix($matrixRows, $pagination);
 
@@ -535,10 +545,13 @@ class EppService
         $attributes = $this->normalizeDeliveryAttributes($epp, $payload);
 
         return DB::transaction(function () use ($payload, $personal, $epp, $fechaEntrega, $vidaDias, $usuario, $attributes): EppEntrega {
+            $destination = isset($payload['mina_destino_id']) ? Mina::query()->lockForUpdate()->findOrFail($payload['mina_destino_id']) : null;
             $data = [
                 'id' => (string) Str::uuid(),
                 'personal_id' => $personal->id,
                 'epp_id' => $epp->id,
+                'mina_destino_id' => $destination?->id,
+                'mina_destino_nombre_snapshot' => $destination?->nombre,
                 'cantidad' => max(1, (int) ($payload['cantidad'] ?? 1)),
                 'fecha_entrega' => $fechaEntrega->toDateString(),
                 'fecha_vencimiento_calendario' => $fechaEntrega->copy()->addDays($vidaDias)->toDateString(),
@@ -791,9 +804,10 @@ class EppService
         return $allowedByKey[$valueKey] ?? null;
     }
 
-    public function presentEntrega(EppEntrega $entrega, ?string $minaId = null): array
+    public function presentEntrega(EppEntrega $entrega, ?string $minaId = null, ?Usuario $actor = null): array
     {
-        $usage = $this->calculateUsage($entrega, $minaId);
+        // Destination filters select deliveries, never shorten the item's accumulated life.
+        $usage = $this->calculateUsage($entrega);
         $vidaDias = (int) ($entrega->vida_util_dias_snapshot ?: $entrega->epp?->vida_util_dias ?: 0);
         $fechaCierre = $entrega->devuelto_at ? Carbon::parse($entrega->devuelto_at)->format('d/m/Y') : null;
         $movimientoCierre = match ($entrega->estado) {
@@ -812,7 +826,7 @@ class EppService
             'vida_dias' => $vidaDias,
             'dias_uso_efectivo' => $usage['dias'],
             'dias_restantes_uso' => max(0, $vidaDias - $usage['dias']),
-            'periodos_uso' => $usage['periodos'],
+            'periodos_uso' => $actor ? array_values(array_filter($usage['periodos'], fn ($period) => ! empty($period['mina_id']) && MinaScopeAccess::allows($actor, $period['mina_id']))) : $usage['periodos'],
             'uso_porcentaje' => $vidaDias > 0 ? min(100, (int) round(($usage['dias'] / $vidaDias) * 100)) : 0,
             'talla' => (string) ($entrega->talla ?: ''),
             'color' => (string) ($entrega->color ?: ''),
@@ -841,9 +855,9 @@ class EppService
             ->get();
     }
 
-    private function presentKardexEntrega(EppEntrega $entrega): array
+    private function presentKardexEntrega(EppEntrega $entrega, ?Usuario $actor = null): array
     {
-        $presented = $this->presentEntrega($entrega);
+        $presented = $this->presentEntrega($entrega, null, $actor);
         $fechaEntrega = $entrega->fecha_entrega ? Carbon::parse($entrega->fecha_entrega) : null;
         $fechaVencimiento = $entrega->fecha_vencimiento_calendario ? Carbon::parse($entrega->fecha_vencimiento_calendario) : null;
         $fechaCierre = $entrega->devuelto_at ? Carbon::parse($entrega->devuelto_at) : null;
@@ -902,9 +916,9 @@ class EppService
         ];
     }
 
-    private function buildKardexMatrix($rows, ?array $pagination = null): array
+    public function orderedKardexItems(iterable $rows): Collection
     {
-        $items = collect($rows)
+        return collect($rows)
             ->map(function (array $row, int $index): array {
                 $label = $this->cleanKardexText((string) ($row['epp'] ?? 'EPP'));
                 $template = $this->matchKardexTemplate($label);
@@ -925,6 +939,11 @@ class EppService
                 ['label', 'asc'],
             ])
             ->values();
+    }
+
+    private function buildKardexMatrix($rows, ?array $pagination = null): array
+    {
+        $items = $this->orderedKardexItems($rows);
 
         $front = $items->where('side', 'anterior')->values();
         $back = $items->where('side', 'posterior')->values();
@@ -955,6 +974,7 @@ class EppService
                 'quantity' => (int) ($row['quantity'] ?? $row['cantidad'] ?? 0),
                 'batch_id' => $row['batch_id'] ?? null,
                 'description' => $row['description'] ?? $this->kardexObservation($row),
+                'mina_destino_id' => $row['mina_destino_id'] ?? null,
             ];
         });
         $result = $pagination ? EppKardexRowGrouper::paginate($events, $pagination['page'], $pagination['per_page']) : null;
@@ -1395,6 +1415,7 @@ class EppService
             $minaNombre = $detalle->rqProserge?->mina?->nombre;
 
             $periodos[] = [
+                'mina_id' => $assignmentMine,
                 'desde' => $desde->toDateString(),
                 'hasta' => $hasta->toDateString(),
                 'dias' => $dias,

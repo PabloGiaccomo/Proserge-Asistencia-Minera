@@ -216,7 +216,7 @@ class EnsureWebPermission
             ->unique('id')
             ->values();
 
-        $permissions = PermissionMatrix::normalizeForRoles($roles->all());
+        $permissions = PermissionMatrix::forUserRoles($usuario, $roles->all());
 
         session([
             'user' => [

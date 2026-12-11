@@ -252,7 +252,7 @@ class PersonalMinaHabilitacionService
 
         return ExamenMinero::query()
             ->with('precios')
-            ->orderBy('activo')
+            ->orderByDesc('activo')
             ->orderBy('orden')
             ->orderBy('nombre')
             ->get();

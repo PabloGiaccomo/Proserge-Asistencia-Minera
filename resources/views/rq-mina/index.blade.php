@@ -23,6 +23,7 @@ $canCreateRq = \App\Support\Rbac\PermissionMatrix::allowsDirect($rqPermissions, 
 $canEditRq = \App\Support\Rbac\PermissionMatrix::allowsDirect($rqPermissions, 'rq_mina', 'editar');
 $canDuplicateRq = $canCreateRq && \App\Support\Rbac\PermissionMatrix::allowsDirect($rqPermissions, 'rq_mina', 'duplicar');
 $canDeleteRq = \App\Support\Rbac\PermissionMatrix::allowsDirect($rqPermissions, 'rq_mina', 'eliminar');
+$canExportRq = \App\Support\Rbac\PermissionMatrix::allowsDirect($rqPermissions, 'rq_mina', 'exportar');
 $estadoLabels = [
     'borrador' => 'Borrador',
     'enviado' => 'Pedido registrado en RR.HH.',
@@ -445,7 +446,7 @@ foreach (['fecha_inicio_desde' => 'Inicio desde', 'fecha_inicio_hasta' => 'Inici
                             <div class="row-actions">
                                 <a href="{{ route('rq-mina.show', $paradaRoute) }}" class="btn-row btn-send">Abrir parada</a>
 
-                                @if($canEditRq || $canDuplicateRq || $canDeleteRq)
+                                @if($canEditRq || $canDuplicateRq || $canDeleteRq || $canExportRq)
                                     <div class="rq-actions-menu">
                                         <button
                                             type="button"
@@ -464,6 +465,9 @@ foreach (['fecha_inicio_desde' => 'Inicio desde', 'fecha_inicio_hasta' => 'Inici
                                                 <a href="{{ route('rq-mina.create', ['copy_from' => $rq['id'], 'lista' => $lista]) }}" class="rq-actions-item">Copiar datos de parada</a>
                                             @endif
 
+                                            @if($canExportRq)
+                                                <a href="{{ route('rq-mina.export', $rq['id']) }}" class="rq-actions-item">Exportar Excel</a>
+                                            @endif
                                             @if($canDeleteRq)
                                                 <form method="POST" action="{{ route('rq-mina.destroy', $rq['id']) }}" onsubmit="return confirm('¿Eliminar definitivamente este RQ Mina? Se borraran su RQ Proserge, Man Power, herramientas, asistencia, supervisores y registros operativos relacionados. No se borraran trabajadores, minas ni catalogos maestros. Esta accion no se puede deshacer.');">
                                                     @csrf

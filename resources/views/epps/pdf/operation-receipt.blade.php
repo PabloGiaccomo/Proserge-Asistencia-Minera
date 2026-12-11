@@ -3,8 +3,9 @@
 <h1>Constancia EPP — {{ $operation->tipo }}</h1>
 <p>Operacion: {{ $operation->id }}</p>
 <p>{{ data_get($payload, 'worker.name') }} — Documento: {{ data_get($payload, 'worker.document') }}</p>
+@if(data_get($payload, 'destination.mine_name'))<p>Unidad minera de destino: {{ data_get($payload, 'destination.mine_name') }}</p>@endif
 @if(data_get($payload, 'warehouse.name'))<p>Almacen: {{ data_get($payload, 'warehouse.name') }}</p>@endif
-@if(data_get($payload, 'origin') === 'ENTREGAS_CAMBIOS')<p>Fecha del movimiento: {{ $payload['date'] }}. {{ str_replace('_', ' ', data_get($payload, 'input.estado', $operation->tipo)) }}</p>@endif
+@if(data_get($payload, 'origin') === 'ENTREGAS_CAMBIOS' && data_get($payload, 'type') !== 'ENTREGA')<p>Fecha del movimiento: {{ $payload['date'] }}. {{ str_replace('_', ' ', data_get($payload, 'input.estado', $operation->tipo)) }}</p>@endif
 <p>Estado evidencia: {{ $verification['valid'] ? 'FIRMADO_VALIDO' : 'EVIDENCIA_INVALIDA' }}</p>
 @unless($verification['valid'])<p class="warning">Evidencia invalida. Solicita revision de la firma.</p>@endunless
 @include('epps.operations.evidence-lines')

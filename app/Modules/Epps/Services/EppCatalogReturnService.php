@@ -7,6 +7,7 @@ use App\Models\EppOperacion;
 use App\Models\Personal;
 use App\Models\Usuario;
 use App\Modules\Epps\Support\EppCanonicalPayload;
+use App\Modules\Epps\Support\EppDeliverySnapshot;
 use App\Support\Rbac\PermissionMatrix;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -21,7 +22,7 @@ class EppCatalogReturnService
     {
         $this->authorize($worker, $actor);
 
-        return $this->query($worker)->with(['epp', 'operacionDetalle', 'operacion.aceptacion'])->orderBy('fecha_entrega')->orderBy('id')->get();
+        return $this->scope->scopeDestinations($this->query($worker), $actor)->with(['epp', 'operacionDetalle', 'operacion.aceptacion'])->orderBy('fecha_entrega')->orderBy('id')->get();
     }
 
     public function prepare(array $input, Usuario $actor): EppOperacion
@@ -44,7 +45,7 @@ class EppCatalogReturnService
             if ($ids->isEmpty() || $ids->count() > 50 || $ids->unique()->count() !== $ids->count()) {
                 throw new InvalidArgumentException('Selecciona entre 1 y 50 entregas diferentes.');
             }
-            $sources = $this->query($worker)->whereIn('id', $ids)->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+            $sources = $this->scope->scopeDestinations($this->query($worker), $actor)->whereIn('id', $ids)->orderBy('id')->lockForUpdate()->get()->keyBy('id');
             $operation = EppOperacion::query()->create(['personal_id' => $worker->id, 'almacen_id' => null, 'tipo' => 'DEVOLUCION', 'estado' => 'LISTO_PARA_FIRMA', 'submission_uuid' => $input['submission_uuid'], 'registrado_por_usuario_id' => $actor->id, 'reserva_expires_at' => now()->addMinutes(30), 'observacion' => $input['observacion'] ?? null]);
             $lines = [];
             foreach ($input['items'] as $item) {
@@ -77,7 +78,7 @@ class EppCatalogReturnService
         $this->scope->assertPersonalAccess($actor, $worker);
         $lines = collect($operation->resumen_json['details']);
         $ids = $lines->pluck('original_delivery_id');
-        $sources = $this->query($worker)->whereIn('id', $ids)->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+        $sources = $this->scope->scopeDestinations($this->query($worker), $actor)->whereIn('id', $ids)->orderBy('id')->lockForUpdate()->get()->keyBy('id');
         if ($ids->count() !== $ids->unique()->count() || $sources->count() !== $lines->count()) {
             throw new InvalidArgumentException('Las entregas seleccionadas cambiaron. Prepara nuevamente la devolucion.');
         }
@@ -88,7 +89,7 @@ class EppCatalogReturnService
                 || $detail->epp_id !== $source->epp_id || $detail->politica_devolucion_snapshot !== 'RETORNABLE'
                 || $detail->cantidad_procesada < 1 || $detail->cantidad_procesada > $source->cantidad_pendiente_devolucion
                 || $detail->cantidad_procesada !== $line['processed_quantity']
-                || EppCanonicalPayload::json($source->getAttributes()) !== EppCanonicalPayload::json($line['snapshot']['source_snapshot'])
+                || ! EppDeliverySnapshot::matches($source, $line['snapshot']['source_snapshot'])
                 || EppCanonicalPayload::json($detail->snapshot_json) !== EppCanonicalPayload::json($line['snapshot'])
                 || $detail->talla !== $line['size'] || $detail->color !== $line['color']
                 || collect($detail->atributos_json ?? [])->pluck('valor', 'nombre')->all() !== $line['attributes']) {

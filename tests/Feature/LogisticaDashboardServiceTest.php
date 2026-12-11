@@ -51,7 +51,7 @@ class LogisticaDashboardServiceTest extends TestCase
         }
     }
 
-    public function test_delivery_mine_filter_uses_overlapping_usage_not_active_habilitation(): void
+    public function test_delivery_mine_filter_uses_recorded_destination_and_preserves_usage_across_mines(): void
     {
         $this->travelTo(Carbon::parse('2026-10-09 12:00:00'));
         try {
@@ -65,12 +65,14 @@ class LogisticaDashboardServiceTest extends TestCase
             $this->createDelivery($worker, $epp, '2026-09-05', '2027-09-05');
             $this->createDelivery($worker, $epp, '2026-08-01', '2026-08-05', EppEntrega::ESTADO_DEVUELTO);
             $this->createDelivery($worker, $epp, '2026-10-10', '2027-10-10');
+            EppEntrega::query()->where('personal_id', $worker->id)->whereDate('fecha_entrega', '2026-09-01')
+                ->update(['mina_destino_id' => $mine, 'mina_destino_nombre_snapshot' => 'MINA DESTINO']);
             $page = app(EppService::class)->pageData(['q' => $worker->nombre_completo, 'mina_id' => $mine]);
             $this->assertSame(1, $page['entregas']->total());
             $row = $page['entregas']->first();
-            $this->assertCount(1, $row['periodos_uso']);
+            $this->assertCount(2, $row['periodos_uso']);
             $this->assertSame('2026-09-02', $row['periodos_uso'][0]['desde']);
-            $this->assertSame(3, $row['dias_uso_efectivo']);
+            $this->assertSame(6, $row['dias_uso_efectivo']);
             $all = app(EppService::class)->pageData(['q' => $worker->nombre_completo]);
             $this->assertSame(4, $all['entregas']->total());
         } finally {

@@ -1,5 +1,6 @@
 @import './modules/mining-scheduled-control.css';
 @import "tailwindcss";
+@import "./components/flash-toast.css";
 @import "./modules/mining-catalog-organization.css";
 @import "./modules/man-power.css";
 @import "./modules/parada-herramientas.css";
@@ -6908,9 +6909,27 @@ body.notif-panel-open {
 
     .ingresos-filters {
         display: grid;
-        grid-template-columns: minmax(240px, 1fr) minmax(180px, 240px) auto;
-        gap: 12px;
+        grid-template-columns: minmax(0, 1fr) minmax(150px, 220px) auto;
+        gap: 8px;
         align-items: end;
+    }
+
+    [data-ingresos-inbox] .ingresos-body {
+        padding: 8px 14px 10px;
+    }
+
+    .ingresos-filters .form-group {
+        margin: 0;
+    }
+
+    .ingresos-filters .form-label {
+        margin-bottom: 3px;
+    }
+
+    .ingresos-filters .form-control,
+    .ingresos-filters .btn {
+        min-height: 36px;
+        padding-block: 6px;
     }
 
     .ingresos-table-wrap {
@@ -6919,21 +6938,23 @@ body.notif-panel-open {
 
     .ingresos-table {
         width: 100%;
-        min-width: 980px;
+        min-width: 920px;
         border-collapse: collapse;
     }
 
     .ingresos-table th,
     .ingresos-table td {
-        padding: 13px 14px;
+        padding: 5px 8px;
         border-bottom: 1px solid #edf2f7;
         text-align: left;
-        vertical-align: top;
+        vertical-align: middle;
         color: #172033;
         font-size: 13px;
+        line-height: 1.3;
     }
 
     .ingresos-table th {
+        padding-block: 9px;
         background: #f8fafc;
         color: #52637a;
         font-size: 11px;
@@ -6941,10 +6962,67 @@ body.notif-panel-open {
         text-transform: uppercase;
     }
 
+    .ingresos-table .ingresos-select-cell {
+        width: 36px;
+        padding-inline: 5px;
+    }
+
+    .ingresos-batch-select {
+        display: grid;
+        place-items: center;
+        width: 28px;
+        height: 30px;
+        cursor: pointer;
+    }
+
+    .ingresos-batch-select input {
+        width: 16px;
+        height: 16px;
+        accent-color: #0f766e;
+        cursor: pointer;
+    }
+
+    .ingresos-batch-select input:disabled {
+        cursor: not-allowed;
+    }
+
+    .ingresos-table tbody tr:has([data-ingreso-batch]:checked) {
+        background: #edf9f7;
+    }
+
+    .ingresos-table tbody[aria-busy="true"] {
+        opacity: .65;
+    }
+
+    .ingresos-worker-cell {
+        width: 16%;
+        min-width: 150px;
+        overflow-wrap: anywhere;
+    }
+
+    .ingresos-document-cell {
+        white-space: nowrap;
+    }
+
+    .ingresos-date-cell {
+        width: 92px;
+        font-variant-numeric: tabular-nums;
+    }
+
+    .ingresos-contact-cell {
+        min-width: 162px;
+        overflow-wrap: anywhere;
+    }
+
+    .ingresos-secondary {
+        font-size: 12px;
+        color: #52637a;
+    }
+
     .ingresos-status {
         display: inline-flex;
         align-items: center;
-        padding: 5px 10px;
+        padding: 3px 7px;
         border-radius: 999px;
         font-size: 12px;
         font-weight: 800;
@@ -6955,16 +7033,88 @@ body.notif-panel-open {
     .ingresos-status.success { background:#dcfce7; color:#15803d; }
     .ingresos-status.warning { background:#fef3c7; color:#92400e; }
 
-    .ingresos-actions {
+    .ingresos-batch-controls,
+    .ingresos-worker-tags,
+    .ingresos-actions,
+    .ingresos-more-actions-list {
         display: flex;
         flex-wrap: wrap;
+        align-items: center;
+        gap: 4px;
+    }
+
+    .ingresos-batch-controls {
+        justify-content: flex-end;
         gap: 8px;
+    }
+
+    .ingresos-batch-controls [hidden],
+    .ingreso-batch-dialog [hidden] {
+        display: none;
+    }
+
+    .ingresos-batch-controls .ingresos-secondary:empty {
+        display: none;
+    }
+
+    .ingresos-batch-controls .btn:disabled {
+        opacity: .55;
+        box-shadow: none;
+        transform: none;
+        cursor: not-allowed;
+    }
+
+    .ingresos-filter-error {
+        margin: 8px 0 0;
+        color: #b91c1c;
+        font-size: 13px;
+    }
+
+    .ingresos-table .ingresos-actions-cell {
+        width: 310px;
+        min-width: 302px;
+    }
+
+    .ingresos-actions form {
+        margin: 0;
+    }
+
+    .ingresos-actions .btn {
+        min-height: 27px;
+        padding: 3px 5px;
+        border-radius: 6px;
+        font-size: 12px;
+        line-height: 1.25;
+        white-space: nowrap;
+    }
+
+    .ingresos-actions .ingresos-action-danger {
+        color: #b91c1c;
+    }
+
+    .ingresos-more-actions summary {
+        list-style: none;
+    }
+
+    .ingresos-more-actions summary::-webkit-details-marker {
+        display: none;
+    }
+
+    .ingresos-more-actions[open] {
+        flex-basis: 100%;
+    }
+
+    .ingresos-more-actions-list {
+        margin-top: 4px;
+    }
+
+    .ingresos-worker-tags {
+        margin-top: 3px;
     }
 
     .ingresos-existing {
         display: inline-flex;
-        margin-top: 6px;
-        padding: 4px 8px;
+        padding: 2px 6px;
         border-radius: 999px;
         background: #eef2ff;
         color: #3730a3;
@@ -7046,6 +7196,28 @@ body.notif-panel-open {
         line-height: 1.45;
     }
 
+    .ingreso-batch-dialog {
+        max-height: 88vh;
+        width: min(720px, calc(100vw - 28px));
+    }
+
+    .ingreso-batch-dialog .ingreso-contract-grid {
+        margin: 8px 0;
+    }
+
+    .ingreso-batch-item {
+        padding: 8px 0;
+        border-bottom: 1px solid #edf2f7;
+        overflow-wrap: anywhere;
+    }
+
+    .ingreso-batch-item-heading {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+    }
+
     @media (max-width: 860px) {
         .ingresos-header,
         .ingresos-card-header {
@@ -7056,6 +7228,199 @@ body.notif-panel-open {
         .ingresos-filters,
         .ingreso-contract-grid {
             grid-template-columns: 1fr;
+        }
+
+        .ingresos-batch-controls {
+            justify-content: flex-start;
+        }
+    }
+
+    @media (max-width: 767px) {
+        [data-ingresos-inbox] .ingresos-body {
+            padding: 10px;
+        }
+
+        .ingresos-filters {
+            grid-template-columns: minmax(0, 1fr) auto;
+            gap: 8px;
+        }
+
+        .ingresos-filters .form-group:first-child {
+            grid-column: 1 / -1;
+        }
+
+        .ingresos-table {
+            display: block;
+            min-width: 0;
+        }
+
+        .ingresos-table thead {
+            position: absolute;
+            width: 1px;
+            height: 1px;
+            overflow: hidden;
+            clip-path: inset(50%);
+        }
+
+        .ingresos-table tbody {
+            display: block;
+        }
+
+        .ingresos-table tbody tr {
+            display: grid;
+            grid-template-columns: minmax(0, auto) minmax(0, 1fr) minmax(0, 36%);
+            grid-template-areas:
+                "select worker worker"
+                ". position position"
+                ". state document"
+                ". contact date"
+                ". actions actions";
+            align-items: start;
+            gap: 4px 6px;
+            padding: 8px 10px;
+            border-bottom: 1px solid #edf2f7;
+        }
+
+        .ingresos-table tbody td {
+            padding: 0;
+            border: 0;
+            min-width: 0;
+        }
+
+        .ingresos-table .ingresos-select-cell {
+            grid-area: select;
+            width: auto;
+            padding: 0;
+        }
+
+        .ingresos-table .ingresos-batch-select {
+            height: 24px;
+        }
+
+        .ingresos-table .ingresos-worker-cell {
+            grid-area: worker;
+            width: auto;
+            align-self: center;
+        }
+
+        .ingresos-position-cell { grid-area: position; overflow-wrap: anywhere; }
+        .ingresos-document-cell { grid-area: document; }
+        .ingresos-contact-cell { grid-area: contact; }
+        .ingresos-status-cell { grid-area: state; }
+        .ingresos-date-cell { grid-area: date; }
+        .ingresos-table .ingresos-document-cell,
+        .ingresos-table .ingresos-date-cell {
+            width: auto;
+            color: #52637a;
+            font-size: 11px;
+            white-space: normal;
+        }
+
+        .ingresos-table .ingresos-actions-cell {
+            grid-area: actions;
+            width: auto;
+            min-width: 0;
+        }
+
+        .ingresos-table .ingresos-empty {
+            grid-column: 1 / -1;
+        }
+
+        .ingresos-actions .btn {
+            min-height: 30px;
+        }
+    }
+
+    .ingreso-lote-actions,
+    .ingreso-lote-row-actions {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 4px 12px;
+    }
+
+    .ingreso-lote-actions {
+        margin-block: 8px;
+    }
+
+    .ingreso-lote button:disabled {
+        opacity: .55;
+        box-shadow: none;
+        cursor: default;
+    }
+
+    .ingreso-lote-list {
+        overflow: hidden;
+    }
+
+    .ingreso-lote-row {
+        padding: 6px 14px;
+        font-size: 13px;
+        line-height: 1.35;
+        overflow-wrap: anywhere;
+    }
+
+    .ingreso-lote-row + .ingreso-lote-row {
+        border-top: 1px solid var(--border-color, #d8e0e8);
+    }
+
+    .ingreso-lote-row:has(.ingreso-lote-check input:checked) {
+        background: #edf9f7;
+    }
+
+    .ingreso-lote-row-header {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        align-items: center;
+        gap: 2px 12px;
+    }
+
+    .ingreso-lote-meta {
+        margin: 0;
+        color: #475569;
+        font-size: 12px;
+    }
+
+    .ingreso-lote-row-actions a,
+    .ingreso-lote-row summary {
+        color: #115e59;
+        text-decoration: underline;
+        text-underline-offset: 2px;
+    }
+
+    .ingreso-lote-row summary {
+        width: fit-content;
+        cursor: pointer;
+    }
+
+    .ingreso-lote-check {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        min-height: 28px;
+        cursor: pointer;
+    }
+
+    .ingreso-lote-check input {
+        width: 16px;
+        height: 16px;
+        margin: 0;
+        accent-color: #0f766e;
+    }
+
+    .ingreso-lote-review-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr));
+        gap: 12px;
+        margin: 8px 0;
+    }
+
+    .ingreso-lote-review-grid dt { font-weight: 650; }
+    .ingreso-lote-review-grid dd { margin: 0; }
+
+    @media (max-width: 680px) {
+        .ingreso-lote-row-header {
+            grid-template-columns: minmax(0, 1fr);
         }
     }
 
@@ -11912,6 +12277,8 @@ body.notif-panel-open {
 .rq-plan-section-title h4 { margin:0; font-size:13px; color:#0f172a; }
 .rq-plan-activity { border:1px solid #e2e8f0; border-radius:10px; padding:10px; margin-bottom:10px; background:#fcfdff; }
 .rq-plan-activity-head { display:grid; grid-template-columns:minmax(120px,1fr) minmax(120px,1fr) minmax(120px,1fr) minmax(220px,2fr) auto; gap:8px; align-items:end; }
+.rq-plan-work { display:grid; grid-template-columns:minmax(112px,1fr) minmax(0,2fr); gap:8px; align-items:end; }
+.rq-plan-work [hidden] { display:none; }
 .rq-plan-activity-actions { display:flex; gap:8px; align-items:center; justify-content:flex-end; }
 .rq-plan-activity-toggle { width:38px; min-width:38px; height:38px; padding:0; display:inline-flex; align-items:center; justify-content:center; }
 .rq-plan-activity-toggle.is-collapsed { border-color:#fde68a; background:#fffbeb; color:#92400e; }

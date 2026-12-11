@@ -999,35 +999,137 @@
     min-width: 0;
 }
 
+.epp-batch-picker,
+.epp-batch-summary {
+    min-width: 0;
+}
+
+.epp-batch-picker h3,
 .epp-batch-summary h3 {
+    color: #0f2544;
+    font-size: 15px;
+    font-weight: 800;
     margin: 0 0 8px;
 }
 
-.epp-batch-summary p {
-    font-size: 13px;
-    line-height: 1.5;
-    margin: 4px 0 12px;
-    overflow-wrap: anywhere;
-}
-
-.epp-batch-item {
-    align-items: start;
+.epp-batch-options {
     border: 1px solid #dce5ef;
     border-radius: 12px;
-    display: flex;
-    gap: 12px;
-    justify-content: space-between;
     margin-top: 8px;
-    padding: 12px;
+    max-height: 190px;
+    overflow: auto;
 }
 
-.epp-batch-item > div {
+.epp-batch-option {
+    align-items: center;
+    color: #0f2544;
+    cursor: pointer;
+    display: flex;
+    font-size: 13px;
+    gap: 10px;
+    min-height: 44px;
+    padding: 8px 12px;
+}
+
+.epp-batch-option + .epp-batch-option {
+    border-top: 1px solid #dce5ef;
+}
+
+.epp-batch-option:has(input:checked) {
+    background: #eaf8f6;
+}
+
+.epp-batch-option:focus-within {
+    outline: 2px solid #0d9488;
+    outline-offset: -2px;
+}
+
+.epp-batch-option input {
+    accent-color: #0d8078;
+    flex: 0 0 auto;
+    height: 17px;
+    width: 17px;
+}
+
+.epp-batch-option span {
     min-width: 0;
     overflow-wrap: anywhere;
 }
 
-.epp-batch-item > button {
-    flex-shrink: 0;
+.epp-batch-option small {
+    color: #526781;
+    display: block;
+}
+
+.epp-batch-empty {
+    color: #526781;
+    font-size: 13px;
+    margin: 8px 0 0;
+}
+
+.epp-batch-item {
+    border: 1px solid #dce5ef;
+    border-radius: 12px;
+    display: grid;
+    gap: 12px;
+    margin-top: 8px;
+    padding: 12px;
+}
+
+.epp-batch-item-header,
+.epp-batch-item-actions {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 8px;
+}
+
+.epp-batch-item-header {
+    justify-content: space-between;
+}
+
+.epp-batch-item-header h4 {
+    color: #0f2544;
+    font-size: 14px;
+    font-weight: 800;
+    margin: 0;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.epp-batch-item-actions .epp-btn {
+    min-height: 36px;
+    padding: 4px 8px;
+}
+
+.epp-batch-item-fields {
+    display: grid;
+    gap: 10px;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+}
+
+.epp-batch-item-fields input {
+    min-width: 0;
+}
+
+.epp-batch-item-fields:not([data-epp-item-attributes]) {
+    grid-template-columns: minmax(64px, .6fr) minmax(0, 1.4fr);
+}
+
+.epp-batch-note summary {
+    color: #526781;
+    cursor: pointer;
+    font-size: 13px;
+    padding-block: 6px;
+}
+
+.epp-batch-note .epp-delivery-field textarea {
+    min-height: 62px;
+}
+
+.epp-batch-option[hidden],
+.epp-batch-item-fields[hidden] {
+    display: none;
 }
 
 .epp-delivery-field {

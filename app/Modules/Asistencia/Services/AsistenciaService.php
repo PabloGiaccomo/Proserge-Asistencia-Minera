@@ -736,27 +736,24 @@ class AsistenciaService
     private function syncPadron(AsistenciaEncabezado $encabezado, GrupoTrabajo $grupo): void
     {
         $detalles = $grupo->detalle()
-            ->with(['rqProsergeDetalle'])
+            ->with(['rqProsergeDetalle', 'personal'])
             ->orderBy('id')
             ->lockForUpdate()
             ->get();
         $grupo->setRelation('detalle', $detalles);
-        $encabezado->detalle()->orderBy('id')->lockForUpdate()->get(['id']);
+        $marcas = $encabezado->detalle()->orderBy('id')->lockForUpdate()->get();
+        $marcasPorDistribucion = $marcas->whereNotNull('grupo_trabajo_detalle_id')->keyBy('grupo_trabajo_detalle_id');
+        $marcasLegacyPorTrabajador = $marcas->whereNull('grupo_trabajo_detalle_id')->groupBy('trabajador_id');
+        $columns = array_fill_keys(Schema::getColumnListing('asistencia_detalle'), true);
 
         $activeDetails = $detalles->filter(fn (GrupoTrabajoDetalle $detalle): bool => $detalle->isDistribucionActiva());
 
         foreach ($activeDetails as $detalleGrupo) {
-            $asistenciaDetalle = AsistenciaDetalle::query()
-                ->where('asistencia_id', $encabezado->id)
-                ->where('grupo_trabajo_detalle_id', $detalleGrupo->id)
-                ->first();
+            $asistenciaDetalle = $marcasPorDistribucion->get($detalleGrupo->id);
 
             if (!$asistenciaDetalle) {
-                $asistenciaDetalle = AsistenciaDetalle::query()
-                    ->where('asistencia_id', $encabezado->id)
-                    ->where('trabajador_id', $detalleGrupo->personal_id)
-                    ->whereNull('grupo_trabajo_detalle_id')
-                    ->first();
+                // Consume a legacy row once; another distribution needs its own mark.
+                $asistenciaDetalle = $marcasLegacyPorTrabajador->get($detalleGrupo->personal_id)?->shift();
             }
 
             $data = $this->detalleSnapshot($detalleGrupo, [
@@ -769,9 +766,9 @@ class AsistenciaService
             ]);
 
             if ($asistenciaDetalle) {
-                $asistenciaDetalle->forceFill($this->filterColumns('asistencia_detalle', $this->detalleSnapshot($detalleGrupo, [])))->save();
+                $asistenciaDetalle->forceFill(array_intersect_key($this->detalleSnapshot($detalleGrupo, []), $columns))->save();
             } else {
-                AsistenciaDetalle::query()->create($this->filterColumns('asistencia_detalle', array_merge(['id' => (string) Str::uuid()], $data)));
+                AsistenciaDetalle::query()->create(array_intersect_key(array_merge(['id' => (string) Str::uuid()], $data), $columns));
             }
         }
 
@@ -781,16 +778,16 @@ class AsistenciaService
             ->filter()
             ->values();
 
-        if ($inactiveIds->isNotEmpty() && Schema::hasColumn('asistencia_detalle', 'grupo_trabajo_detalle_id')) {
+        if ($inactiveIds->isNotEmpty() && isset($columns['grupo_trabajo_detalle_id'])) {
             AsistenciaDetalle::query()
                 ->where('asistencia_id', $encabezado->id)
                 ->whereIn('grupo_trabajo_detalle_id', $inactiveIds)
                 ->whereIn('estado', [AsistenciaDetalle::ESTADO_AUSENTE, 'PENDIENTE'])
-                ->update($this->filterColumns('asistencia_detalle', [
+                ->update(array_intersect_key([
                     'estado' => AsistenciaDetalle::ESTADO_NO_CORRESPONDE,
                     'motivo_estado' => 'Distribucion retirada o reubicada antes del cierre',
                     'origen_registro' => 'SISTEMA',
-                ]));
+                ], $columns));
         }
 
         $this->autoAssignSingleActivity($grupo, $activeDetails);

@@ -5,6 +5,7 @@ namespace App\Modules\Evaluaciones\Controllers;
 use App\Http\Controllers\WebPageController;
 use App\Models\AsistenciaDetalle;
 use App\Models\EvaluacionesImportLote;
+use App\Models\EvaluacionDesempeno;
 use App\Models\EvaluacionSupervisor;
 use App\Modules\Evaluaciones\Requests\StoreEvaluacionDiariaRequest;
 use App\Modules\Evaluaciones\Requests\StoreEvaluacionDirectaRequest;
@@ -47,6 +48,8 @@ class EvaluacionDesempenoPageController extends WebPageController
             'estado_supervisor' => ['nullable', 'in:pendientes,regularizadas'],
             'buscar_supervisor' => ['nullable', 'string', 'max:191'],
             'pagina_supervisor' => ['nullable', 'integer', 'min:1'],
+            'buscar_trabajador' => ['nullable', 'string', 'max:191'],
+            'pagina_diaria' => ['nullable', 'integer', 'min:1'],
             'regularizar_supervisor' => ['nullable', 'uuid'],
         ]);
         $type = $filters['tipo'] ?? $this->typeFromRoute($request);
@@ -67,7 +70,7 @@ class EvaluacionDesempenoPageController extends WebPageController
         $data['canRegularizeSupervisor'] = $this->supervisorService->canRegularize($user);
         $data['supervisorHistoryFilters'] = $filters;
         $data['historicalReports'] = PermissionMatrix::userCanDirect($user, 'evaluaciones', 'administrar')
-            ? EvaluacionesImportLote::query()->where('estado', 'CONFIRMADO')->orderByDesc('confirmed_at')->get(['id', 'confirmed_at']) : collect();
+            ? EvaluacionesImportLote::query()->where('estado', 'CONFIRMADO')->orderByDesc('confirmed_at')->get(['id', 'confirmed_at', 'confirmation_key', 'resumen']) : collect();
         if (! empty($filters['regularizar_supervisor'])) {
             abort_unless($data['activeType'] === 'supervisores', 422);
             $data['regularizingSupervisor'] = $this->pendingSupervisor($filters['regularizar_supervisor']);
@@ -287,9 +290,14 @@ class EvaluacionDesempenoPageController extends WebPageController
         return $detail;
     }
 
-    public function edit(string $id): RedirectResponse
+    public function edit(string $id): View
     {
-        return redirect()->route('evaluaciones.index', ['tipo' => 'desempeno', 'evaluacion' => $id]);
+        $actor = $this->requireAuthenticatedUser();
+        $item = $this->performanceService->find($actor, $id);
+        abort_unless($item && $this->performanceService->canManageDaily($actor, $item, 'editar'), 404);
+        abort_unless($item->estado_revision === 'VALIDA' && ! ($item->origen === 'HISTORICA' && $item->import_lote_id), 409, 'Esta evaluación requiere una revisión por su flujo de origen.');
+
+        return view('evaluaciones.desempeno.edit', ['item' => $item->load('trabajador:id,nombre_completo')]);
     }
 
     public function promedios(): RedirectResponse
@@ -310,7 +318,20 @@ class EvaluacionDesempenoPageController extends WebPageController
             $request->validated(),
         );
 
+        abort_if($result['forbidden'] ?? false, 403);
+
         return $this->resultRedirect($result, 'desempeno', 'Evaluación actualizada correctamente.');
+    }
+
+    public function destroy(Request $request, string $id): RedirectResponse
+    {
+        $actor = $this->requireAuthenticatedUser();
+        $item = EvaluacionDesempeno::query()->findOrFail($id);
+        abort_unless($this->performanceService->canManageDaily($actor, $item, 'eliminar'), 403);
+        $data = $request->validate(['motivo' => ['required', 'string', 'max:1000']]);
+        $this->performanceService->annulDaily($actor, $item, $data['motivo']);
+
+        return redirect()->route('evaluaciones.index', ['tipo' => 'desempeno'])->with('success', 'Evaluación eliminada del historial y de los promedios.');
     }
 
     private function typeFromRoute(Request $request): string

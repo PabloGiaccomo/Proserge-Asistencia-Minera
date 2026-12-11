@@ -31,6 +31,44 @@ class NotificationAuthorizationTest extends TestCase
 {
     use DatabaseTransactions;
 
+    public function test_header_snapshot_reuses_authorization_without_caching_permissions_between_calls(): void
+    {
+        $role = $this->role(['notificaciones' => ['ver'], 'usuarios' => ['ver']]);
+        $user = $this->user($role);
+        $type = $this->type();
+        for ($i = 0; $i < 5; $i++) {
+            $this->recipient($user, $type)->update(['created_at' => now()->subMinutes($i + 1)]);
+        }
+        $read = $this->recipient($user, $type);
+        $read->update(['status' => 'READ']);
+        $expired = $this->recipient($user, $type);
+        $expired->event->update(['expires_at' => now()->subDay()]);
+        $this->recipient($this->user($role), $type);
+        $inbox = app(NotificationInboxService::class);
+        DB::enableQueryLog();
+        try {
+            DB::flushQueryLog();
+            $count = $inbox->unreadCount($user->id);
+            $items = $inbox->latestForHeader($user->id, 2);
+            $separateQueries = count(DB::getQueryLog());
+            DB::flushQueryLog();
+            $snapshot = $inbox->headerSnapshot($user->id, 2);
+            $snapshotQueries = count(DB::getQueryLog());
+        } finally {
+            DB::disableQueryLog();
+            DB::flushQueryLog();
+        }
+        $this->assertSame(5, $count);
+        $this->assertSame($count, $snapshot['count']);
+        $this->assertSame($items->modelKeys(), $snapshot['items']->modelKeys());
+        $this->assertCount(2, $snapshot['items']);
+        $this->assertLessThan($separateQueries, $snapshotQueries);
+        $role->update(['permisos' => PermissionCatalog::matrixFromSelections(['notificaciones' => ['ver']])]);
+        $revoked = $inbox->headerSnapshot($user->id, 2);
+        $this->assertSame(0, $revoked['count']);
+        $this->assertCount(0, $revoked['items']);
+    }
+
     public function test_gerente_does_not_receive_critical_notifications_without_domain_permission(): void
     {
         $role = $this->role(['notificaciones' => ['ver']], 'GERENTE');

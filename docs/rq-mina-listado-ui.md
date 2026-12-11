@@ -35,6 +35,16 @@ El registro en RR. HH. se inicia al guardar con cargos validos y permiso de
 envio. La eliminacion conserva su confirmacion operativa. El listado distingue
 las solicitudes de transporte del plan de los registros del formato anterior.
 
+**Exportar Excel**, en **Acciones** de cada tarjeta, descarga un archivo
+`.xlsx` para la parada seleccionada. Requiere los permisos `rq_mina.ver` y
+`rq_mina.exportar` y el mismo alcance por mina que el detalle.
+
+El archivo incluye las hojas **Resumen**, **Personal solicitado**, **Planes**,
+**Grupos**, **Actividades**, **Turnos**, **Transporte** y **Transporte anterior**.
+Incluye planes archivados y grupos sin plan asignado. Los números de grupo y
+actividad permiten ubicar los registros relacionados entre las hojas. Las
+fechas y las cantidades se pueden ordenar y usar en cálculos de Excel.
+
 ## Filtros y estados
 
 La busqueda y los filtros avanzados siguen usando query string y el backend

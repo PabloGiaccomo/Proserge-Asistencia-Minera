@@ -464,6 +464,7 @@ class RQMinaPlanService
                     'sector' => $sourceActivity->sector,
                     'area' => $sourceActivity->area,
                     'ait_trabajo' => $sourceActivity->ait_trabajo,
+                    'ot_obligatorio' => $sourceActivity->ot_obligatorio,
                     'detalle_trabajos_relevantes' => $sourceActivity->detalle_trabajos_relevantes,
                     'supervisor_campo_dia' => $sourceActivity->supervisor_campo_dia,
                     'supervisor_campo_noche' => $sourceActivity->supervisor_campo_noche,

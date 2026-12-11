@@ -1,12 +1,19 @@
+@php
+    $companyTheme ??= app(\App\Modules\System\Services\CompanyAppearance::class)->current();
+@endphp
 <aside class="sidebar" id="sidebar">
     <div class="sidebar-inner">
         <div class="sidebar-brand">
             <div class="brand-icon">
+                @if($companyTheme['logo_hash'])
+                    <img class="appearance-logo" src="{{ route('appearance.logo', $companyTheme['logo_hash']) }}" alt="">
+                @else
                 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 21h18"/><path d="M5 21V7l8-4v18"/><path d="M19 21V11l-6-4"/></svg>
+                @endif
             </div>
             <div class="brand-text">
-                <span class="brand-name">Proserge</span>
-                <span class="brand-subtitle">Asistencia Minera</span>
+                <span class="brand-name">{{ $companyTheme['nombre'] }}</span>
+                <span class="brand-subtitle">{{ $companyTheme['subtitulo'] }}</span>
             </div>
             <button type="button" class="sidebar-collapse-toggle" id="sidebarCollapseToggle" aria-label="Ocultar menu" title="Ocultar menu">
                 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m15 18-6-6 6-6"/></svg>
@@ -52,6 +59,8 @@
             $canCatalogos = $canSeeModule('catalogos');
             $canUsuarios = $canSeeModule('usuarios');
             $canRoles = $canSeeModule('roles');
+            $canAppearance = $canSeeModule('apariencia');
+            $canSmtp = $canSeeModule('smtp');
         @endphp
 
         <nav class="sidebar-nav">
@@ -175,7 +184,7 @@
             </div>
             @endif
 
-            @if($canUsuarios || $canRoles)
+            @if($canUsuarios || $canRoles || $canAppearance || $canSmtp)
             <div class="nav-group">
                 <div class="nav-group-title">Administración</div>
                 @if($canUsuarios)
@@ -188,6 +197,16 @@
                 <a href="{{ route('seguridad.roles.index') }}" class="nav-item {{ request()->is('seguridad/roles*') ? 'active' : '' }}">
                     <span class="nav-icon"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 15l-3.5 2 1-4-3-2.5 4-.3L12 6l1.5 4.2 4 .3-3 2.5 1 4z"/></svg></span>
                     <span class="nav-label">Roles</span>
+                </a>
+                @endif
+                @if($canAppearance)
+                <a href="{{ route('appearance.edit') }}" class="nav-item {{ request()->routeIs('appearance.*') ? 'active' : '' }}">
+                    <span class="nav-label">Empresa y apariencia</span>
+                </a>
+                @endif
+                @if($canSmtp)
+                <a href="{{ route('smtp.edit') }}" class="nav-item {{ request()->routeIs('smtp.*') ? 'active' : '' }}">
+                    <span class="nav-label">Correo SMTP</span>
                 </a>
                 @endif
             </div>

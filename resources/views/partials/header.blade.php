@@ -30,6 +30,7 @@
     </div>
     
     <div class="header-right">
+        @include('partials.appearance-toggle')
         @if($canNotificacionesVer)
             <div class="header-notif-menu" id="headerNotifMenu">
                 <button type="button" class="header-notif-btn" id="headerNotifToggle" aria-haspopup="true" aria-expanded="false" aria-controls="headerNotifPanel" title="Notificaciones">

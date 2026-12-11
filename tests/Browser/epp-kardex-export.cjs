@@ -48,6 +48,11 @@ const assert = require('node:assert/strict');
             const perPage = Number(params.get('per_page') || 20);
             const currentPage = Number(params.get('page') || 1);
             if (params.has('personal_id')) detailRequests.push({ page: currentPage, per_page: perPage });
+            if (params.has('personal_id')) {
+                assert.ok(params.get('fecha_desde'));
+                assert.ok(params.get('fecha_hasta'));
+                assert.ok(params.has('mina_id'));
+            }
             if (params.has('personal_id') && failNextDetail) {
                 failNextDetail = false;
                 return route.fulfill({ status: 500, contentType: 'application/json', body: '{}' });
@@ -97,16 +102,21 @@ const assert = require('node:assert/strict');
         assert.equal(await page.locator('#kardexFechaHasta').inputValue(), last);
         await page.locator('#kardexFechaDesde').fill('2026-10-01');
         await page.locator('#kardexFechaHasta').fill('2026-09-30');
-        await page.locator('#kardexDownloadBtn').click();
+        await page.locator('#kardexFechaHasta').dispatchEvent('change');
+        assert.equal(await page.locator('#kardexDownloadBtn').isDisabled(), true);
         assert.equal(downloads.length, 0);
         assert.equal(await page.locator('#kardexFechaHasta').evaluate(el => el.validity.valid), false);
         await page.locator('#kardexFechaHasta').fill('2026-10-09');
+        await page.locator('#kardexFechaHasta').dispatchEvent('change');
+        await page.locator('#kardexMinaDestino').selectOption('00000000-0000-0000-0000-000000000020');
+        await page.waitForFunction(() => !document.querySelector('#kardexDownloadBtn').disabled);
         await page.locator('#kardexDownloadBtn').click();
         await page.waitForTimeout(200);
         const params = new URL(downloads[0]).searchParams;
         assert.equal(params.get('personal_id'), worker.id);
         assert.equal(params.get('fecha_desde'), '2026-10-01');
         assert.equal(params.get('fecha_hasta'), '2026-10-09');
+        assert.equal(params.get('mina_id'), '00000000-0000-0000-0000-000000000020');
         assert.equal(params.has('page'), false);
         assert.equal(params.has('per_page'), false);
         for (const width of [320, 375, 756, 1440]) {
@@ -114,15 +124,20 @@ const assert = require('node:assert/strict');
             await page.waitForTimeout(400);
             const dimensions = await page.locator('.lgt-kardex-export-range').evaluate(el => [el.scrollWidth, el.clientWidth]);
             assert.ok(dimensions[0] <= dimensions[1] + 1, `${width}: range overflows ${dimensions}`);
-            assert.equal(await page.locator('#kardexTableBody .lgt-kardex-code').count(), 50);
+            assert.equal(await page.locator('#kardexTableBody .lgt-kardex-code').count(), 200);
             const pager = await page.locator('#kardexPagination').evaluate(el => [el.scrollWidth, el.clientWidth]);
             assert.ok(pager[0] <= pager[1] + 1, `${width}: pagination overflows ${pager}`);
             if (width === 375 || width === 1440) {
+                await page.locator('.lgt-kardex-export-range').scrollIntoViewIfNeeded();
+                await page.screenshot({ path: `.superpowers/kardex-destino-${width}.png` });
                 await page.locator('#kardexPagination').scrollIntoViewIfNeeded();
                 await page.screenshot({ path: `.superpowers/kardex-pager-${width}.png` });
             }
         }
-        assert.deepEqual(detailRequests, [{ page: 1, per_page: 20 }, { page: 2, per_page: 20 }, { page: 1, per_page: 20 }, { page: 1, per_page: 50 }, { page: 1, per_page: 100 }, { page: 2, per_page: 100 }]);
+        assert.deepEqual(detailRequests.slice(0, 6), [{ page: 1, per_page: 20 }, { page: 2, per_page: 20 }, { page: 1, per_page: 20 }, { page: 1, per_page: 50 }, { page: 1, per_page: 100 }, { page: 2, per_page: 100 }]);
+        assert.deepEqual(detailRequests.at(-1), { page: 1, per_page: 100 }, 'Cambiar mina o fechas vuelve a pagina 1');
+        await page.locator('#kardexNextPage').click();
+        await page.waitForFunction(() => document.querySelector('#kardexPageSummary').textContent === 'Mostrando 101–125 de 125');
         failNextDetail = true;
         await page.locator('#kardexPreviousPage').click();
         await page.locator('[data-kardex-retry]').click();

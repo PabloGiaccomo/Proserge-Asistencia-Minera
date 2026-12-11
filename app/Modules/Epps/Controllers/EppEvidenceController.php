@@ -50,7 +50,7 @@ class EppEvidenceController extends WebPageController
     {
         $data = $request->validated();
 
-        return $excel->download(Personal::query()->findOrFail($data['personal_id']), $this->actor(), $data['fecha_desde'], $data['fecha_hasta']);
+        return $excel->download(Personal::query()->findOrFail($data['personal_id']), $this->actor(), $data['fecha_desde'], $data['fecha_hasta'], $data['mina_id'] ?? null);
     }
 
     private function actor(): Usuario

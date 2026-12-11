@@ -1512,6 +1512,9 @@ class RQMinaService
                     'sector' => $activity['sector'],
                     'area' => $activity['area'],
                     'ait_trabajo' => $activity['ait_trabajo'],
+                    'ot_obligatorio' => array_key_exists('ot_obligatorio', $activity)
+                        ? $activity['ot_obligatorio']
+                        : ($activity['ait_trabajo'] === null ? $actividad?->ot_obligatorio : null),
                     'detalle_trabajos_relevantes' => $activity['detalle_trabajos_relevantes'],
                     'supervisor_campo_dia' => $activity['supervisor_campo_dia'],
                     'supervisor_campo_noche' => $activity['supervisor_campo_noche'],
@@ -1854,13 +1857,27 @@ class RQMinaService
                 continue;
             }
 
+            $tipo = $item['tipo_trabajo'] ?? null;
+            $ot = $item['ot_obligatorio'] ?? '';
+            if (!in_array($tipo, [null, '', 'AIT', 'OT'], true) || !is_string($ot)) {
+                throw new \InvalidArgumentException('Selecciona AIT trabajo u OT obligatorio en la actividad.');
+            }
+            $ot = trim($ot);
+            $ait = trim((string) ($item['ait_trabajo'] ?? ''));
+            if ($tipo === 'OT' && $ot === '') {
+                throw new \InvalidArgumentException('Ingresa la referencia de OT obligatorio en la actividad.');
+            }
+            if (($tipo === 'AIT' && $ot !== '') || ($ait !== '' && ($tipo === 'OT' || $ot !== ''))) {
+                throw new \InvalidArgumentException('Registra solo una referencia de trabajo por actividad: AIT u OT.');
+            }
+
             $row = [
                 'id' => $this->normalizeRowId($item['id'] ?? null),
                 'client_key' => trim((string) ($item['client_key'] ?? $item['key'] ?? $index)),
                 'sait' => trim((string) ($item['sait'] ?? '')),
                 'sector' => trim((string) ($item['sector'] ?? '')),
                 'area' => trim((string) ($item['area'] ?? '')),
-                'ait_trabajo' => trim((string) ($item['ait_trabajo'] ?? '')),
+                'ait_trabajo' => $ait,
                 'detalle_trabajos_relevantes' => trim((string) ($item['detalle_trabajos_relevantes'] ?? '')),
                 'supervisor_campo_dia' => trim((string) ($item['supervisor_campo_dia'] ?? '')),
                 'supervisor_campo_noche' => trim((string) ($item['supervisor_campo_noche'] ?? '')),
@@ -1874,8 +1891,12 @@ class RQMinaService
                 ->filter(fn ($value): bool => trim((string) $value) !== '')
                 ->isNotEmpty();
 
-            if (!$hasText && empty($row['turnos'])) {
+            if (!$hasText && $ot === '' && empty($row['turnos'])) {
                 continue;
+            }
+
+            if ($tipo || array_key_exists('ot_obligatorio', $item)) {
+                $row['ot_obligatorio'] = $ot !== '' ? $ot : null;
             }
 
             foreach (['sait', 'sector', 'area', 'ait_trabajo', 'detalle_trabajos_relevantes', 'supervisor_campo_dia', 'supervisor_campo_noche', 'supervisor_seguridad_dia', 'supervisor_seguridad_noche'] as $field) {

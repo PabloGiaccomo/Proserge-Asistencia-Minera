@@ -102,15 +102,17 @@ class LogisticaDashboardService
         $workers = $this->filterWorkersByProfile($workers, $filters);
         $activeDeliveries = $activeDeliveries->whereIn('personal_id', $workers->pluck('id')->all());
         $deliveries = $deliveries->whereIn('personal_id', $workers->pluck('id')->all())->values();
-        $workerEppRows = $this->workerEppRows($workers, $trackedCatalog, $activeDeliveries, $filters);
+        $deliveryIndex = $this->indexActiveDeliveries($activeDeliveries, $trackedCatalog);
+        $workerEppRows = $this->workerEppRows($workers, $trackedCatalog, $activeDeliveries, $filters, $deliveryIndex);
         if ($filters['epp_estado'] !== []) {
             $workers = $workers->whereIn('id', $workerEppRows->pluck('personal_id')->all())->values();
             $activeDeliveries = $activeDeliveries->whereIn('personal_id', $workers->pluck('id')->all())->values();
             $deliveries = $deliveries->whereIn('personal_id', $workers->pluck('id')->all())->values();
-            $workerEppRows = $this->workerEppRows($workers, $trackedCatalog, $activeDeliveries, $filters);
+            $deliveryIndex = $this->indexActiveDeliveries($activeDeliveries, $trackedCatalog);
+            $workerEppRows = $this->workerEppRows($workers, $trackedCatalog, $activeDeliveries, $filters, $deliveryIndex);
         }
-        $requirements = $this->requirements($workers, $trackedCatalog, $activeDeliveries);
-        $coverageByItem = $this->coverageByItem($trackedCatalog, $workers, $activeDeliveries);
+        $requirements = $this->requirements($workers, $trackedCatalog, $activeDeliveries, $deliveryIndex);
+        $coverageByItem = $this->coverageByItem($trackedCatalog, $workers, $activeDeliveries, $deliveryIndex);
         $sizeSummary = $this->sizeSummary($workers);
         $missingSizeWorkers = $this->missingSizeWorkers($workers);
         $stockRows = $this->stockRows($requirements, $workers);
@@ -181,7 +183,7 @@ class LogisticaDashboardService
             'requirements' => $requirements,
             'coverageByItem' => $coverageByItem,
             'missingHeatmap' => $heatmap,
-            'missingWorkers' => $this->missingWorkers($workers, $trackedCatalog, $activeDeliveries),
+            'missingWorkers' => $this->missingWorkers($workers, $trackedCatalog, $activeDeliveries, $deliveryIndex),
             'missingSizeWorkers' => $missingSizeWorkers,
             'stockRows' => $stockRows,
             'recentDeliveries' => $this->recentDeliveries($deliveries),
@@ -973,27 +975,48 @@ class LogisticaDashboardService
         };
     }
 
-    private function workerEppRows(Collection $workers, Collection $trackedCatalog, Collection $activeDeliveries, array $filters): Collection
+    /** @return array{workers: array, items: array} */
+    private function indexActiveDeliveries(Collection $activeDeliveries, Collection $catalog): array
     {
-        $rows = $workers->map(function (Personal $worker) use ($trackedCatalog, $activeDeliveries): ?array {
+        $keysByEpp = [];
+        foreach ($catalog as $item) {
+            foreach (collect($item['ids'] ?? [])->unique() as $id) {
+                $keysByEpp[$id][] = $item['key'];
+            }
+        }
+
+        $index = ['workers' => [], 'items' => []];
+        // Stable date sorting preserves the first input row when dates tie,
+        // including when several EPP identities belong to one catalog item.
+        foreach ($activeDeliveries->sortByDesc('fecha_entrega') as $delivery) {
+            foreach ($keysByEpp[$delivery->epp_id] ?? [] as $key) {
+                $worker = $delivery->personal_id;
+                $index['workers'][$worker][$key] ??= $delivery;
+                $index['items'][$key][$worker] ??= $delivery;
+            }
+        }
+
+        return $index;
+    }
+
+    private function workerEppRows(Collection $workers, Collection $trackedCatalog, Collection $activeDeliveries, array $filters, ?array $deliveryIndex = null): Collection
+    {
+        $deliveryIndex ??= $this->indexActiveDeliveries($activeDeliveries, $trackedCatalog);
+        $rows = $workers->map(function (Personal $worker) use ($trackedCatalog, $deliveryIndex): ?array {
             $primaryMine = $this->workerPrimaryOperationalMine($worker);
 
             if ($primaryMine === '') {
                 return null;
             }
 
-            $deliveries = $activeDeliveries->where('personal_id', $worker->id);
+            $deliveries = $deliveryIndex['workers'][$worker->id] ?? [];
             $items = [];
             $pendingCost = 0.0;
             $nextExpiration = null;
             $overall = 'Entregado';
 
             foreach ($trackedCatalog as $item) {
-                $ids = collect($item['ids'] ?? []);
-                $delivery = $deliveries
-                    ->filter(fn (EppEntrega $row): bool => $ids->contains($row->epp_id))
-                    ->sortByDesc('fecha_entrega')
-                    ->first();
+                $delivery = $deliveries[$item['key']] ?? null;
                 $state = $this->classifyDeliveryState($delivery);
                 $stock = $item['stock'];
 
@@ -1055,13 +1078,13 @@ class LogisticaDashboardService
             ->values();
     }
 
-    private function coverageByItem(Collection $trackedCatalog, Collection $workers, Collection $activeDeliveries): Collection
+    private function coverageByItem(Collection $trackedCatalog, Collection $workers, Collection $activeDeliveries, ?array $deliveryIndex = null): Collection
     {
         $totalWorkers = $workers->count();
+        $deliveryIndex ??= $this->indexActiveDeliveries($activeDeliveries, $trackedCatalog);
 
         return $trackedCatalog
-            ->map(function (array $item) use ($activeDeliveries, $totalWorkers): array {
-                $ids = collect($item['ids'] ?? []);
+            ->map(function (array $item) use ($deliveryIndex, $totalWorkers): array {
                 $states = [
                     'entregado' => 0,
                     'pendiente' => 0,
@@ -1070,12 +1093,8 @@ class LogisticaDashboardService
                     'no_aplica' => 0,
                 ];
 
-                $deliveredByWorker = $activeDeliveries
-                    ->filter(fn (EppEntrega $delivery): bool => $ids->contains($delivery->epp_id))
-                    ->groupBy('personal_id')
-                    ->map(function (Collection $rows): string {
-                        return $this->classifyDeliveryState($rows->sortByDesc('fecha_entrega')->first());
-                    });
+                $deliveredByWorker = collect($deliveryIndex['items'][$item['key']] ?? [])
+                    ->map(fn (EppEntrega $delivery): string => $this->classifyDeliveryState($delivery));
 
                 foreach ($deliveredByWorker as $state) {
                     if ($state === 'VENCIDO') {
@@ -1242,17 +1261,14 @@ class LogisticaDashboardService
         return $actions->take(8)->values();
     }
 
-    private function requirements(Collection $workers, Collection $catalog, Collection $activeDeliveries): Collection
+    private function requirements(Collection $workers, Collection $catalog, Collection $activeDeliveries, ?array $deliveryIndex = null): Collection
     {
         $workersCount = $workers->count();
+        $deliveryIndex ??= $this->indexActiveDeliveries($activeDeliveries, $catalog);
 
-        return $catalog->map(function (array $item) use ($workers, $workersCount, $activeDeliveries): array {
+        return $catalog->map(function (array $item) use ($workers, $workersCount, $deliveryIndex): array {
             $ids = collect($item['ids'] ?? []);
-            $covered = $activeDeliveries
-                ->filter(fn (EppEntrega $delivery): bool => $ids->contains($delivery->epp_id))
-                ->pluck('personal_id')
-                ->unique()
-                ->count();
+            $covered = count($deliveryIndex['items'][$item['key']] ?? []);
             $stock = $item['stock'];
             $required = $workersCount;
             $pending = max(0, $required - $covered);
@@ -1355,15 +1371,14 @@ class LogisticaDashboardService
             ->values();
     }
 
-    private function missingWorkers(Collection $workers, Collection $catalog, Collection $activeDeliveries): Collection
+    private function missingWorkers(Collection $workers, Collection $catalog, Collection $activeDeliveries, ?array $deliveryIndex = null): Collection
     {
-        return $workers->map(function (Personal $worker) use ($catalog, $activeDeliveries): ?array {
-            $delivered = $activeDeliveries
-                ->where('personal_id', $worker->id)
-                ->pluck('epp_id')
-                ->unique();
+        $deliveryIndex ??= $this->indexActiveDeliveries($activeDeliveries, $catalog);
+
+        return $workers->map(function (Personal $worker) use ($catalog, $deliveryIndex): ?array {
+            $delivered = $deliveryIndex['workers'][$worker->id] ?? [];
             $missing = $catalog
-                ->reject(fn (array $item): bool => collect($item['ids'] ?? [])->intersect($delivered)->isNotEmpty())
+                ->reject(fn (array $item): bool => isset($delivered[$item['key']]))
                 ->pluck('label')
                 ->take(5)
                 ->values();

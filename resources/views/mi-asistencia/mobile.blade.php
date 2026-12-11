@@ -26,6 +26,7 @@
                 <h1 class="mob-label">Mi Marca</h1>
                 <div class="mob-name">{{ $nombre }}</div>
             </div>
+            @include('partials.appearance-toggle')
         </div>
     </header>
 

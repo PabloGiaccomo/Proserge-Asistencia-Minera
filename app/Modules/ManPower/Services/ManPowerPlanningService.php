@@ -417,7 +417,7 @@ class ManPowerPlanningService
                     'sait' => $actividad->sait,
                     'sector' => $actividad->sector,
                     'area' => $actividad->area,
-                    'trabajo' => $actividad->ait_trabajo,
+                    'trabajo' => $actividad->ot_obligatorio ?? $actividad->ait_trabajo,
                     'cantidad_planificada' => $this->cantidadPlanificada($actividad, $fecha, $turno),
                 ];
             })->values();

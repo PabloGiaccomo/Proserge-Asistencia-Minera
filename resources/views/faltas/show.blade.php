@@ -13,7 +13,14 @@
     @if($item)
         <header class="ops-page-header">
             <div><p class="ops-eyebrow">{{ $item->destino_nombre ?: 'Falta registrada' }}</p><h1>{{ $item->trabajador_nombre ?: 'Trabajador sin nombre' }}</h1><p>{{ $item->trabajador_documento ?: 'Sin documento' }} · {{ \Carbon\Carbon::parse($item->fecha)->format('d/m/Y') }}</p></div>
-            <div class="ops-page-actions"><a href="{{ route('faltas.index') }}" class="ops-btn secondary"><svg viewBox="0 0 24 24"><path d="M19 12H5m6-6-6 6 6 6"/></svg>Volver</a>@if($state === 'ACTIVA')@allowed('faltas', 'corregir')<a href="{{ route('faltas.corregir', $item->id) }}" class="ops-btn primary">Corregir asistencia</a>@endallowed@endif</div>
+            <div class="ops-page-actions">
+                <a href="{{ route('faltas.index') }}" class="ops-btn secondary"><svg viewBox="0 0 24 24"><path d="M19 12H5m6-6-6 6 6 6"/></svg>Volver</a>
+                @if($state === 'ACTIVA')
+                    @allowed('faltas', 'corregir')
+                        <a href="{{ route('faltas.corregir', $item->id) }}" class="ops-btn primary">Corregir asistencia</a>
+                    @endallowed
+                @endif
+            </div>
         </header>
 
         <div class="ops-analytics-grid">

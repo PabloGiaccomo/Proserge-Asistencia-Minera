@@ -2,11 +2,13 @@
 
 namespace Tests\Feature;
 
+use App\Models\PersonalBloqueo;
 use App\Models\Usuario;
 use App\Modules\Dashboard\Services\HomeSummaryDashboardService;
 use App\Support\Rbac\PermissionCatalog;
 use Illuminate\Foundation\Testing\DatabaseTransactions;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Str;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 use Tests\TestCase;
@@ -178,6 +180,35 @@ class HomeSummaryDashboardServiceTest extends TestCase
         $result = app(HomeSummaryDashboardService::class)->build($user, 'bienestar', $this->period());
         $this->assertSame(1, $this->metric($result, 'Bloqueos vigentes en el periodo'));
         $this->assertSame(1, $this->metric($result, 'Trabajadores no disponibles'));
+    }
+
+    public function test_wellbeing_summary_does_not_hydrate_block_history_to_count_workers(): void
+    {
+        $user = $this->user(['bienestar' => ['dashboards']]);
+        $first = $this->personal('RESUMEN VOLUMEN UNO');
+        $second = $this->personal('RESUMEN VOLUMEN DOS');
+        foreach (range(1, 100) as $index) {
+            DB::table('personal_bloqueo')->insert([
+                'id' => (string) Str::uuid(), 'personal_id' => $index % 2 ? $first : $second,
+                'tipo' => $index <= 60 ? 'vacaciones' : 'descanso_medico',
+                'fecha_inicio' => '2026-08-18', 'fecha_fin' => '2026-08-20',
+                'motivo' => 'PRUEBA VOLUMEN', 'bloqueado_por_id' => $user->id,
+                'estado' => 'ACTIVO', 'visible_para_planner' => true,
+            ]);
+        }
+        $hydrated = 0;
+        Event::listen(
+            'eloquent.retrieved: '.PersonalBloqueo::class,
+            function () use (&$hydrated): void {
+                $hydrated++;
+            },
+        );
+        $result = app(HomeSummaryDashboardService::class)->build($user, 'bienestar', $this->period());
+        $this->assertSame(100, $this->metric($result, 'Bloqueos vigentes en el periodo'));
+        $this->assertSame(2, $this->metric($result, 'Trabajadores no disponibles'));
+        $this->assertSame(60, $this->metric($result, 'Vacaciones'));
+        $this->assertSame(40, $this->metric($result, 'Descansos medicos'));
+        $this->assertSame(0, $hydrated, 'El resumen debe contar en SQL sin hidratar el historial de bloqueos.');
     }
 
     private function metric(array $result, string $label): int

@@ -13,6 +13,7 @@ use App\Models\RQProsergeDetalle;
 use App\Models\Usuario;
 use App\Modules\Notificaciones\Services\NotificationService;
 use App\Modules\Personal\Services\PersonalService;
+use App\Modules\RQMina\Services\RQMinaExcelService;
 use App\Modules\RQMina\Services\RQMinaPlanService;
 use App\Modules\RQMina\Services\RQMinaService;
 use App\Modules\RQMina\Support\RQMinaAtencionRrhhException;
@@ -26,6 +27,7 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\View\View;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class RQMinaPageController extends WebPageController
 {
@@ -119,6 +121,23 @@ class RQMinaPageController extends WebPageController
             && $rqMina->detalle->contains(fn ($row): bool => $this->service->esCargoDePersonal((string) $row->puesto) && (int) $row->cantidad > 0);
 
         return view('rq-mina.show', compact('item'));
+    }
+
+    public function export(string $id, RQMinaExcelService $excel): StreamedResponse
+    {
+        $usuario = $this->requireAuthenticatedUser();
+        $rqMina = $this->service->findForUser($usuario, $id);
+        abort_if(!$rqMina, 404);
+
+        $download = $excel->download($rqMina);
+
+        Log::info('rqmina.export_excel', [
+            'usuario_id' => $usuario->id,
+            'rq_mina_id' => $rqMina->id,
+            'mina_id' => $rqMina->mina_id,
+        ]);
+
+        return $download;
     }
 
     public function create(Request $request): View
@@ -1103,6 +1122,7 @@ class RQMinaPageController extends WebPageController
                     'sector' => (string) ($activity->sector ?? ''),
                     'area' => (string) ($activity->area ?? ''),
                     'ait_trabajo' => (string) ($activity->ait_trabajo ?? ''),
+                    'ot_obligatorio' => (string) ($activity->ot_obligatorio ?? ''),
                     'detalle_trabajos_relevantes' => (string) ($activity->detalle_trabajos_relevantes ?? ''),
                     'supervisor_campo_dia' => (string) ($activity->supervisor_campo_dia ?? ''),
                     'supervisor_campo_noche' => (string) ($activity->supervisor_campo_noche ?? ''),
@@ -1271,6 +1291,8 @@ class RQMinaPageController extends WebPageController
                 'sector' => trim((string) ($activity['sector'] ?? '')),
                 'area' => trim((string) ($activity['area'] ?? '')),
                 'ait_trabajo' => trim((string) ($activity['ait_trabajo'] ?? '')),
+                'tipo_trabajo' => $activity['tipo_trabajo'] ?? null,
+                ...array_intersect_key($activity, ['ot_obligatorio' => true]),
                 'detalle_trabajos_relevantes' => trim((string) ($activity['detalle_trabajos_relevantes'] ?? '')),
                 'supervisor_campo_dia' => trim((string) ($activity['supervisor_campo_dia'] ?? '')),
                 'supervisor_campo_noche' => trim((string) ($activity['supervisor_campo_noche'] ?? '')),
@@ -1280,11 +1302,11 @@ class RQMinaPageController extends WebPageController
             ];
 
             $hasContent = collect($row)
-                ->except(['id', 'client_key', 'turnos'])
+                ->except(['id', 'client_key', 'turnos', 'tipo_trabajo', 'ot_obligatorio'])
                 ->filter(fn ($value): bool => trim((string) $value) !== '')
                 ->isNotEmpty();
 
-            if (!$hasContent && empty($row['turnos'])) {
+            if (!$hasContent && empty($row['turnos']) && ($row['ot_obligatorio'] ?? '') === '' && $row['tipo_trabajo'] !== 'OT') {
                 continue;
             }
 

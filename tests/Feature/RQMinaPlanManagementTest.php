@@ -647,6 +647,46 @@ class RQMinaPlanManagementTest extends TestCase
         }
     }
 
+    public function test_guarda_ot_en_su_columna_y_rechaza_una_ot_sin_referencia(): void
+    {
+        $usuarioId = $this->createUsuario($this->adminRoleId);
+        $rq = $this->createRQMina($this->createMina(), $usuarioId, '2026-04-01', '2026-04-30');
+        $plan = app(RQMinaPlanService::class)->ensureDefaultPlan($rq);
+        $estructura = $this->createPlanStructure($rq->id, $plan->id, '2026-04-10', '2026-04-12');
+        $url = route('rq-mina.plan.update', $rq->id);
+        $actividad = ['id' => $estructura['actividad_id'], 'sait' => 'SAIT-100', 'tipo_trabajo' => 'OT', 'turnos' => []];
+        $payload = [
+            'plan_id' => $plan->id,
+            'plan_editor_submission' => '1',
+            'plan_editor_complete' => 'json',
+        ];
+        $save = function (array $row) use ($url, $payload, $estructura) {
+            return $this->put($url, $payload + ['plan_operativo_json' => json_encode([[
+                'id' => $estructura['grupo_id'],
+                'nombre' => 'Grupo operativo',
+                'actividades' => [$row],
+                'transportes' => [[
+                    'id' => $estructura['transporte_id'],
+                    'actividad_key' => $estructura['actividad_id'],
+                    'alcance' => 'SAIT-100',
+                    'unidad_carga' => 'Grua 80T',
+                ]],
+            ]], JSON_THROW_ON_ERROR)]);
+        };
+
+        $this->withSession($this->sessionFor($usuarioId));
+        $save($actividad)->assertRedirect()->assertSessionHas('error', 'Ingresa la referencia de OT obligatorio en la actividad.');
+        $this->assertDatabaseHas('rq_mina_actividades', ['id' => $actividad['id'], 'ait_trabajo' => 'AIT-01']);
+
+        $save($actividad + ['ot_obligatorio' => 'OT-002'])->assertRedirect()->assertSessionHas('success');
+        $this->assertDatabaseHas('rq_mina_actividades', ['id' => $actividad['id'], 'ait_trabajo' => null, 'ot_obligatorio' => 'OT-002']);
+        $this->get(route('rq-mina.show', $rq->id))->assertOk()->assertSee('OT obligatorio')->assertSee('OT-002');
+
+        $save(array_replace($actividad, ['tipo_trabajo' => 'AIT', 'ait_trabajo' => 'AIT-003']))
+            ->assertRedirect()->assertSessionHas('success');
+        $this->assertDatabaseHas('rq_mina_actividades', ['id' => $actividad['id'], 'ait_trabajo' => 'AIT-003', 'ot_obligatorio' => null]);
+    }
+
     public function test_no_opera_plan_de_otra_parada_por_ruta_web(): void
     {
         $minaId = $this->createMina();

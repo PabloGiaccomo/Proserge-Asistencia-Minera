@@ -39,9 +39,9 @@
         </header>
     @endunless
 
-    @if(session('success'))
-        <div class="epp-alert epp-alert-success">{{ session('success') }}</div>
-    @endif
+    @unless($embedded)
+        <x-flash-toast :message="session('success')" />
+    @endunless
     @if(session('error'))
         <div class="epp-alert epp-alert-error">{{ session('error') }}</div>
     @endif
@@ -88,9 +88,10 @@
                     </select>
                 </label>
                 <label>
-                    Mina
+                    Unidad minera de destino
                     <select name="mina_id">
                         <option value="">Todas las minas</option>
+                        <option value="sin_mina" @selected(($filters['mina_id'] ?? '') === 'sin_mina')>Sin mina registrada</option>
                         @foreach($minas ?? [] as $mina)
                             <option value="{{ $mina->id }}" @selected(($filters['mina_id'] ?? '') === $mina->id)>{{ $mina->nombre }}</option>
                         @endforeach
@@ -229,6 +230,10 @@
         <div class="epp-panel-header">
             <div>
                 <h2>Entregas y cambios</h2>
+                <p>Destino de entrega registrado por Logistica. El uso acumulado se conserva entre minas.</p>
+                @if(isset($conteos))
+                    <p data-epp-destination-counts>{{ $conteos['unidades_entregadas'] }} unidades entregadas · {{ $conteos['unidades_pendientes'] }} unidades retornables pendientes actualmente · {{ $conteos['trabajadores'] }} trabajadores en la seleccion</p>
+                @endif
                 <p>El uso efectivo se calcula con las paradas donde el trabajador estuvo asignado.</p>
             </div>
             <div class="epp-panel-header-actions">
@@ -248,9 +253,9 @@
                     <tr>
                         <th>Trabajador</th>
                         <th>EPP</th>
-                        <th>Entrega</th>
+                        <th>Entrega / destino</th>
                         <th>Vencimiento</th>
-                        <th>Uso efectivo</th>
+                        <th>Uso acumulado del EPP</th>
                         <th>Paradas de uso</th>
                         <th>Estado</th>
                         <th>Accion</th>
@@ -301,6 +306,7 @@
                             </td>
                             <td>
                                 <strong>{{ optional($entrega->fecha_entrega)->format('d/m/Y') }}</strong>
+                                <span>Destino: {{ $entrega->mina_destino_nombre_snapshot ?: 'Sin mina registrada' }}</span>
                                 <span>Cantidad: {{ $entrega->cantidad }}</span>
                                 @if($entrega->estado === 'ENTREGADO' && $entrega->politica_devolucion_snapshot === 'RETORNABLE')<span>Pendiente de devolucion: {{ $entrega->cantidad_pendiente_devolucion }}</span>@endif
                             </td>
@@ -317,7 +323,7 @@
                             </td>
                             <td>
                                 @if(empty($item['periodos_uso']))
-                                    <span class="epp-muted">Sin paradas registradas desde la entrega.</span>
+                                    <span class="epp-muted">{{ $item['dias_uso_efectivo'] > 0 ? 'Uso acumulado registrado. Sin detalle disponible en tu alcance.' : 'Sin uso operativo registrado.' }}</span>
                                 @else
                                     <details class="epp-periods">
                                         <summary>{{ count($item['periodos_uso']) }} periodo(s)</summary>
@@ -346,7 +352,7 @@
                             </td>
                             <td class="epp-actions-cell">
                                 <div class="epp-row-actions">
-                                    @if($canRegisterEpps && $isActive && $canCloseDelivery)
+                                    @if($canRegisterEpps && $isActive && $canCloseDelivery && ($item['can_operate_worker'] ?? true))
                                         <button type="button" class="epp-btn epp-btn-sm epp-btn-outline" data-epp-open-modal="eppCloseModal{{ $entrega->id }}" title="Registrar devolucion o cambio">
                                             Cerrar
                                         </button>
@@ -867,13 +873,14 @@
                 <div class="epp-modal-header">
                     <div>
                         <h2 id="eppDeliveryTitle">Registrar entrega</h2>
-                        <p>Agrega los EPP del mismo trabajador y confirma todos con una sola firma.</p>
+                        <p>Registra los EPP del mismo trabajador con una sola firma.</p>
                     </div>
                     <button type="button" class="epp-modal-close" data-epp-close-modal aria-label="Cerrar">X</button>
                 </div>
                 <div class="epp-modal-body">
-                    <form method="POST" action="{{ route('epps.entregas.store') }}" class="epp-delivery-form epp-delivery-modal-form {{ old('_epp_replaces_entrega_id') ? 'is-change-replacement' : '' }}" @unless(old('_epp_replaces_entrega_id')) data-epp-batch-form @endunless>
+                    <form method="POST" action="{{ route('epps.entregas.store') }}" class="epp-delivery-form epp-delivery-modal-form epp-delivery-modal-history {{ old('_epp_replaces_entrega_id') ? 'is-change-replacement' : '' }}" @if(old('_epp_replaces_entrega_id')) data-epp-replacement-form @else data-epp-batch-form data-default-date="{{ old('fecha_entrega') ?: now('America/Lima')->toDateString() }}" @endif>
                         @csrf
+                        <script type="application/json" data-epp-delivery-config>@json($eppDeliveryOptions)</script>
                         <input type="hidden" name="submission_uuid" value="{{ old('submission_uuid', (string) \Illuminate\Support\Str::uuid()) }}">
                         @if(old('_epp_replaces_entrega_id'))
                             <input type="hidden" name="_epp_replaces_entrega_id" value="{{ old('_epp_replaces_entrega_id') }}">
@@ -890,86 +897,49 @@
                             <input type="search" name="personal_label" id="eppPersonalSearch" autocomplete="off" placeholder="Buscar por nombre, DNI o puesto" value="{{ old('personal_label') }}">
                             <div class="epp-autocomplete-results" id="eppPersonalResults" hidden></div>
                         </label>
-                        <div class="epp-delivery-editor">
-                        <label class="epp-delivery-field">
-                            <span>EPP</span>
-                            <select name="epp_id" id="eppSelect" required>
-                                <option value="">Seleccionar EPP</option>
-                                @foreach($eppsActivos as $epp)
-                                    <option value="{{ $epp->id }}" @selected(old('epp_id') === $epp->id)>{{ $epp->nombre }} - {{ $epp->vida_util_dias }} dias</option>
+                        <label class="epp-delivery-field epp-delivery-field-wide">
+                            <span>Unidad minera de destino</span>
+                            <select name="mina_destino_id" id="eppDestinationMine" required>
+                                <option value="">Seleccionar unidad minera</option>
+                                @foreach(collect($minas ?? [])->where('estado', 'ACTIVO') as $mina)
+                                    <option value="{{ $mina->id }}" @selected(old('mina_destino_id') === $mina->id)>{{ $mina->nombre }}</option>
                                 @endforeach
                             </select>
+                            <small>Indica a donde va esta entrega. No genera dias de uso ni reinicia el uso acumulado.</small>
                         </label>
-                        <div class="epp-delivery-attributes" id="eppDeliveryAttributes" hidden></div>
-                        <label class="epp-delivery-field">
-                            <span>Cantidad</span>
-                            <input type="number" name="cantidad" min="1" value="{{ old('cantidad', 1) }}" required>
-                        </label>
-                        <label class="epp-delivery-field">
-                            <span>Fecha de entrega</span>
-                            <input type="date" name="fecha_entrega" value="{{ old('fecha_entrega', now()->toDateString()) }}" required>
-                        </label>
-                        </div>
-                        <aside class="epp-mini-kardex" id="eppLastDeliveryCard" aria-live="polite">
-                            <div class="epp-mini-kardex-header">
-                                <span>Ultima entrega</span>
-                                <strong data-epp-last-status>Sin historial</strong>
+                        @if(old('_epp_replaces_entrega_id'))
+                            <script type="application/json" data-epp-replacement-attributes>@json($eppInitialAttributes)</script>
+                            <div class="epp-delivery-editor">
+                                <label class="epp-delivery-field epp-delivery-field-wide">
+                                    <span>EPP</span>
+                                    <select name="epp_id" id="eppSelect" required>
+                                        <option value="">Seleccionar EPP</option>
+                                        @foreach($eppsActivos as $epp)
+                                            <option value="{{ $epp->id }}" @selected(old('epp_id') === $epp->id)>{{ $epp->nombre }} - {{ $epp->vida_util_dias }} dias</option>
+                                        @endforeach
+                                    </select>
+                                </label>
+                                <div class="epp-delivery-attributes" id="eppDeliveryAttributes" hidden></div>
+                                <label class="epp-delivery-field">
+                                    <span>Cantidad</span>
+                                    <input type="number" name="cantidad" min="1" value="{{ old('cantidad', 1) }}" required>
+                                </label>
+                                <label class="epp-delivery-field">
+                                    <span>Fecha de entrega</span>
+                                    <input type="date" name="fecha_entrega" value="{{ old('fecha_entrega', now('America/Lima')->toDateString()) }}" required>
+                                </label>
                             </div>
-                            <p data-epp-last-message>Selecciona un trabajador para consultar su ultima entrega.</p>
-                            <div class="epp-mini-kardex-content" data-epp-last-content hidden>
-                                <dl>
-                                    <div>
-                                        <dt>Fecha</dt>
-                                        <dd data-epp-last-date>-</dd>
-                                    </div>
-                                    <div>
-                                        <dt>Cantidad</dt>
-                                        <dd data-epp-last-quantity>-</dd>
-                                    </div>
-                                    <div>
-                                        <dt>Vence</dt>
-                                        <dd data-epp-last-expiry>-</dd>
-                                    </div>
-                                    <div>
-                                        <dt>Uso efectivo</dt>
-                                        <dd data-epp-last-usage>-</dd>
-                                    </div>
-                                    <div>
-                                        <dt>Registrado por</dt>
-                                        <dd data-epp-last-user>-</dd>
-                                    </div>
-                                    <div>
-                                        <dt>Cierre</dt>
-                                        <dd data-epp-last-close>-</dd>
-                                    </div>
-                                </dl>
-                                <div class="epp-mini-kardex-progress">
-                                    <span data-epp-last-progress style="width: 0%"></span>
-                                </div>
-                                <div class="epp-mini-kardex-periods" data-epp-last-periods hidden></div>
-                                <p class="epp-mini-kardex-note" data-epp-last-note hidden></p>
-                            </div>
-                        </aside>
-                        <label class="epp-delivery-field epp-delivery-field-wide">
-                            <span>Observacion</span>
-                            <textarea name="observacion" rows="3" placeholder="Detalle opcional de entrega, talla, condicion o cambio">{{ old('observacion') }}</textarea>
-                        </label>
-                        @unless(old('_epp_replaces_entrega_id'))
-                            <section class="epp-delivery-field-wide epp-batch-summary" data-epp-batch-summary hidden aria-label="Articulos pendientes de firma">
-                                <h3>EPP que recibira el trabajador (<span data-epp-batch-count>0</span>)</h3>
-                                <p>Estos articulos se revisaran juntos antes de firmar. Todavia no se han registrado.</p>
-                                <div data-epp-batch-list aria-live="polite"></div>
-                                <div data-epp-batch-inputs></div>
-                            </section>
-                            <p class="epp-delivery-field-wide epp-alert epp-alert-error" data-epp-batch-error role="alert" hidden></p>
-                            <script type="application/json" data-epp-batch-initial>@json(old('items', []))</script>
-                        @endunless
+                            <label class="epp-delivery-field epp-delivery-field-wide">
+                                <span>Observación</span>
+                                <textarea name="observacion" rows="3" placeholder="Detalle opcional del cambio">{{ old('observacion') }}</textarea>
+                            </label>
+                        @else
+                            @include('epps.partials.delivery-batch')
+                        @endif
                         <div class="epp-delivery-submit-actions epp-delivery-field-wide">
                             <button type="submit" class="epp-btn epp-btn-primary">Continuar a la firma</button>
-                            @unless(old('_epp_replaces_entrega_id'))
-                                <button type="button" data-epp-add-to-batch class="epp-btn epp-btn-secondary">Agregar otro EPP</button>
-                            @endunless
                         </div>
+                        @include('epps.partials.delivery-history')
                     </form>
                 </div>
             </div>
@@ -984,11 +954,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const input = document.getElementById('eppPersonalSearch');
     const hidden = document.getElementById('eppPersonalId');
     const results = document.getElementById('eppPersonalResults');
-    const eppSelect = document.getElementById('eppSelect');
-    const eppDeliveryAttributes = document.getElementById('eppDeliveryAttributes');
-    const eppAttributeConfig = @json($eppDeliveryOptions ?? []);
-    const eppInitialAttributes = @json($eppInitialAttributes);
-    const kardex = document.getElementById('eppLastDeliveryCard');
+    const historyList = screen?.querySelector('[data-epp-history-list]');
     const lastDeliveryUrl = screen?.dataset.lastDeliveryUrl || '';
     const filterPanel = screen?.querySelector('[data-epp-filter-panel]');
     const filterToggle = filterPanel?.querySelector('[data-epp-filter-toggle]');
@@ -1105,7 +1071,7 @@ document.addEventListener('DOMContentLoaded', () => {
         openEppModal(screen.dataset.openModal);
     }
 
-    if (!screen || !input || !hidden || !results) {
+    if (!screen || !input || !hidden || !results || !historyList) {
         return;
     }
 
@@ -1119,249 +1085,116 @@ document.addEventListener('DOMContentLoaded', () => {
         .replace(/"/g, '&quot;')
         .replace(/'/g, '&#039;');
 
-    const optionList = (options) => (Array.isArray(options) ? options : [])
-        .map((option) => String(option || '').trim())
-        .filter((option) => option !== '');
+    const historyMessage = screen.querySelector('[data-epp-history-message]');
+    const historyDetail = screen.querySelector('[data-epp-history-detail]');
+    let historyRequest;
+    let historyWorker = '';
 
-    const normalizedOption = (value) => String(value || '').trim().toUpperCase();
-
-    const selectedAttributeValue = (name, index) => {
-        const attributes = Array.isArray(eppInitialAttributes.atributos) ? eppInitialAttributes.atributos : [];
-        const configuredName = normalizedOption(name);
-        const found = attributes.find((attribute) => {
-            const postedName = normalizedOption(attribute?.nombre);
-
-            return postedName === configuredName || String(attribute?.index ?? '') === String(index);
-        });
-
-        return String(found?.valor || '').trim();
+    const clearHistory = (message = 'Selecciona un trabajador para ver sus EPP registrados.') => {
+        historyRequest?.abort();
+        historyWorker = '';
+        historyList.replaceChildren();
+        historyList.hidden = true;
+        historyMessage.textContent = message;
     };
 
-    const renderDeliveryAttributes = () => {
-        if (!eppDeliveryAttributes || !eppSelect) {
-            return;
+    const requestHistory = async (personalId, signal, params) => {
+        const url = new URL(lastDeliveryUrl, window.location.origin);
+        url.searchParams.set('personal_id', personalId);
+        for (const [key, value] of Object.entries(params)) {
+            url.searchParams.set(key, value);
         }
-
-        const config = eppAttributeConfig[eppSelect.value] || {};
-        const fields = [];
-        const tallas = optionList(config.tallas);
-        const colores = optionList(config.colores);
-        const atributos = Array.isArray(config.otros_atributos) ? config.otros_atributos : [];
-
-        if (config.requiere_talla && tallas.length > 0) {
-            const selectedTalla = normalizedOption(eppInitialAttributes.talla);
-            fields.push(`
-                <label class="epp-delivery-field">
-                    <span>Talla</span>
-                    <select name="talla" required>
-                        <option value="">Seleccionar talla</option>
-                        ${tallas.map((talla) => `<option value="${escapeHtml(talla)}" ${normalizedOption(talla) === selectedTalla ? 'selected' : ''}>${escapeHtml(talla)}</option>`).join('')}
-                    </select>
-                </label>
-            `);
-        }
-
-        if (config.requiere_color && colores.length > 0) {
-            const selectedColor = normalizedOption(eppInitialAttributes.color);
-            fields.push(`
-                <label class="epp-delivery-field">
-                    <span>Color</span>
-                    <select name="color" required>
-                        <option value="">Seleccionar color</option>
-                        ${colores.map((color) => `<option value="${escapeHtml(color)}" ${normalizedOption(color) === selectedColor ? 'selected' : ''}>${escapeHtml(color)}</option>`).join('')}
-                    </select>
-                </label>
-            `);
-        }
-
-        atributos.forEach((atributo, index) => {
-            const nombre = String(atributo?.nombre || '').trim();
-            const valores = optionList(atributo?.valores);
-            if (nombre === '' || valores.length === 0) {
-                return;
-            }
-
-            const selectedValue = normalizedOption(selectedAttributeValue(nombre, index));
-            fields.push(`
-                <label class="epp-delivery-field">
-                    <span>${escapeHtml(nombre)}</span>
-                    <input type="hidden" name="atributos[${index}][index]" value="${index}">
-                    <input type="hidden" name="atributos[${index}][nombre]" value="${escapeHtml(nombre)}">
-                    <select name="atributos[${index}][valor]" required>
-                        <option value="">Seleccionar ${escapeHtml(nombre.toLowerCase())}</option>
-                        ${valores.map((value) => `<option value="${escapeHtml(value)}" ${normalizedOption(value) === selectedValue ? 'selected' : ''}>${escapeHtml(value)}</option>`).join('')}
-                    </select>
-                </label>
-            `);
-        });
-
-        eppDeliveryAttributes.innerHTML = fields.join('');
-        eppDeliveryAttributes.hidden = fields.length === 0;
+        const response = await fetch(url, { cache: 'no-store', signal, headers: { Accept: 'application/json' } });
+        if (!response.ok) throw new Error('No se pudo consultar el historial.');
+        return response.json();
     };
 
-    const kardexContent = kardex?.querySelector('[data-epp-last-content]');
-    const kardexMessage = kardex?.querySelector('[data-epp-last-message]');
-    const kardexStatus = kardex?.querySelector('[data-epp-last-status]');
-    const kardexProgress = kardex?.querySelector('[data-epp-last-progress]');
-    const kardexPeriods = kardex?.querySelector('[data-epp-last-periods]');
-    const kardexNote = kardex?.querySelector('[data-epp-last-note]');
-
-    const setKardexText = (selector, value) => {
-        const node = kardex?.querySelector(selector);
-
-        if (node) {
-            node.textContent = value || '-';
-        }
-    };
-
-    const resetKardex = (message = 'Selecciona un trabajador para consultar su ultima entrega.') => {
-        if (!kardex) {
-            return;
-        }
-
-        kardex.dataset.state = 'empty';
-        delete kardex.dataset.status;
-        if (kardexStatus) {
-            kardexStatus.textContent = 'Sin historial';
-        }
-        if (kardexMessage) {
-            kardexMessage.textContent = message;
-        }
-        if (kardexContent) {
-            kardexContent.hidden = true;
-        }
-        if (kardexProgress) {
-            kardexProgress.style.width = '0%';
-        }
-        if (kardexPeriods) {
-            kardexPeriods.hidden = true;
-            kardexPeriods.innerHTML = '';
-        }
-        if (kardexNote) {
-            kardexNote.hidden = true;
-            kardexNote.textContent = '';
-        }
-    };
-
-    const setKardexLoading = () => {
-        if (!kardex) {
-            return;
-        }
-
-        kardex.dataset.state = 'loading';
-        delete kardex.dataset.status;
-        if (kardexStatus) {
-            kardexStatus.textContent = 'Consultando';
-        }
-        if (kardexMessage) {
-            kardexMessage.textContent = 'Buscando la ultima entrega registrada para este trabajador y EPP...';
-        }
-        if (kardexContent) {
-            kardexContent.hidden = true;
-        }
-    };
-
-    const renderKardex = (data) => {
+    const renderHistoryDetail = (body, data) => {
         if (!data) {
-            resetKardex(eppSelect?.value
-                ? 'No hay entregas previas de este EPP para el trabajador.'
-                : 'El trabajador no tiene entregas registradas.');
+            body.textContent = 'No hay una entrega disponible para este EPP.';
             return;
         }
+        const view = historyDetail.content.cloneNode(true);
+        const set = (key, value) => {
+            view.querySelector(`[data-epp-last-${key}]`).textContent = value || '-';
+        };
+        view.firstElementChild.dataset.status = data.estado || '';
+        set('status', data.estado_label || data.estado);
+        set('date', data.fecha_entrega);
+        set('quantity', `${data.cantidad} unidad(es)`);
+        set('expiry', data.fecha_vencimiento_calendario);
+        set('usage', `${data.dias_uso_efectivo || 0}/${data.vida_dias || 0} días`);
+        set('user', data.registrado_por);
+        set('close', data.fecha_cierre ? `${data.fecha_cierre} por ${data.cerrado_por || 'No registrado'}` : 'Entrega abierta');
+        view.querySelector('[data-epp-last-progress]').style.width = `${Math.max(0, Math.min(100, Number(data.uso_porcentaje) || 0))}%`;
 
-        kardex.dataset.state = 'ready';
-        kardex.dataset.status = String(data.estado || '').toUpperCase();
-        if (kardexStatus) {
-            kardexStatus.textContent = data.estado_label || data.estado || 'Registrado';
+        const periods = view.querySelector('[data-epp-last-periods]');
+        for (const period of data.periodos_uso || []) {
+            const label = document.createElement('span');
+            label.textContent = `${period.desde} al ${period.hasta} · ${period.parada} (${period.dias} días)`;
+            periods.append(label);
         }
-        if (kardexMessage) {
-            kardexMessage.textContent = `${data.epp || 'EPP'} - ${data.codigo || 'Sin codigo'}`;
-        }
-        if (kardexContent) {
-            kardexContent.hidden = false;
-        }
-
-        setKardexText('[data-epp-last-date]', data.fecha_entrega);
-        setKardexText('[data-epp-last-quantity]', data.cantidad ? `${data.cantidad} unidad(es)` : '-');
-        setKardexText('[data-epp-last-expiry]', data.fecha_vencimiento_calendario);
-        setKardexText('[data-epp-last-usage]', `${data.dias_uso_efectivo || 0}/${data.vida_dias || 0} dias`);
-        setKardexText('[data-epp-last-user]', data.registrado_por);
-        setKardexText('[data-epp-last-close]', data.fecha_cierre ? `${data.fecha_cierre} por ${data.cerrado_por || 'No registrado'}` : 'Entrega abierta');
-
-        if (kardexProgress) {
-            kardexProgress.style.width = `${Math.max(0, Math.min(100, Number(data.uso_porcentaje || 0)))}%`;
-        }
-
-        if (kardexPeriods) {
-            const periods = Array.isArray(data.periodos_uso) ? data.periodos_uso : [];
-            kardexPeriods.hidden = periods.length === 0;
-            kardexPeriods.innerHTML = periods.map(period => `
-                <span>${escapeHtml(period.desde)} al ${escapeHtml(period.hasta)} - ${escapeHtml(period.parada)} (${escapeHtml(period.dias)} dia${Number(period.dias) === 1 ? '' : 's'})</span>
-            `).join('');
-        }
-
-        const note = data.motivo_cambio || data.observacion || '';
-        if (kardexNote) {
-            kardexNote.hidden = note === '';
-            kardexNote.textContent = note;
-        }
+        periods.hidden = !periods.childElementCount;
+        const note = data.motivo_cambio || data.observacion;
+        set('note', note);
+        view.querySelector('[data-epp-last-note]').hidden = !note;
+        body.replaceChildren(view);
     };
 
-    let lastDeliveryRequest = 0;
-    let lastDeliveryAbort = null;
-    const invalidateLastDelivery = () => {
-        lastDeliveryRequest += 1;
-        lastDeliveryAbort?.abort();
-        lastDeliveryAbort = null;
+    const createHistoryItem = (item, personalId, signal) => {
+        const details = document.createElement('details');
+        details.name = 'epp-delivery-history';
+        const summary = document.createElement('summary');
+        const name = document.createElement('strong');
+        name.textContent = item.nombre;
+        const date = document.createElement('time');
+        date.textContent = item.fecha_entrega;
+        summary.append(name, date);
+
+        const body = document.createElement('div');
+        body.dataset.eppHistoryBody = '';
+        body.setAttribute('aria-live', 'polite');
+        details.append(summary, body);
+        let requested = false;
+        details.addEventListener('toggle', async () => {
+            if (!details.open || requested || signal.aborted) return;
+            requested = true;
+            body.textContent = 'Consultando entrega…';
+            try {
+                const payload = await requestHistory(personalId, signal, { epp_id: item.id });
+                if (!signal.aborted) renderHistoryDetail(body, payload.data);
+            } catch {
+                if (signal.aborted) return;
+                requested = false;
+                body.textContent = 'No se pudo cargar el detalle. Cierra y vuelve a abrir para reintentar.';
+            }
+        });
+        return details;
     };
 
-    const refreshLastDelivery = async () => {
-        invalidateLastDelivery();
-        const requestId = lastDeliveryRequest;
-        if (!kardex) {
-            return;
-        }
-
+    const refreshHistory = async () => {
         const personalId = hidden.value.trim();
-        const eppId = eppSelect?.value || '';
-
-        if (!lastDeliveryUrl || !personalId) {
-            resetKardex();
-            return;
-        }
-
-        setKardexLoading();
-        lastDeliveryAbort = new AbortController();
-
+        if (!personalId || personalId === historyWorker) return;
+        clearHistory('Consultando historial…');
+        historyWorker = personalId;
+        historyRequest = new AbortController();
+        const { signal } = historyRequest;
         try {
-            const url = new URL(lastDeliveryUrl, window.location.origin);
-            url.searchParams.set('personal_id', personalId);
-            url.searchParams.set('epp_id', eppId);
-
-            const response = await fetch(url.toString(), {
-                cache: 'no-store',
-                signal: lastDeliveryAbort.signal,
-                headers: { 'Accept': 'application/json' }
-            });
-
-            if (!response.ok) {
-                throw new Error('No se pudo consultar la ultima entrega.');
-            }
-
-            const payload = await response.json();
-            if (requestId !== lastDeliveryRequest || hidden.value.trim() !== personalId || eppSelect?.value !== eppId) {
-                return;
-            }
-            renderKardex(payload.data || null);
-        } catch (error) {
-            if (error.name === 'AbortError' || requestId !== lastDeliveryRequest) return;
-            resetKardex('No se pudo cargar la ultima entrega. Puedes registrar la nueva entrega normalmente.');
-            if (kardexStatus) kardexStatus.textContent = 'Error de consulta';
+            const { items } = await requestHistory(personalId, signal, { list: 1 });
+            if (signal.aborted) return;
+            historyList.replaceChildren(...items.map(item => createHistoryItem(item, personalId, signal)));
+            historyList.hidden = !items.length;
+            historyMessage.textContent = items.length
+                ? 'Abre un EPP para ver su última entrega.'
+                : 'El trabajador no tiene entregas registradas.';
+        } catch {
+            if (signal.aborted) return;
+            clearHistory('No se pudo cargar el historial. Puedes continuar con el registro.');
         }
     };
 
-    modalRoot.querySelectorAll('[data-epp-open-modal="eppDeliveryModal"]').forEach((button) => {
-        button.addEventListener('click', refreshLastDelivery);
+    modalRoot.querySelectorAll('[data-epp-open-modal="eppDeliveryModal"]').forEach(button => {
+        button.addEventListener('click', refreshHistory);
     });
 
     const closeResults = () => {
@@ -1370,9 +1203,8 @@ document.addEventListener('DOMContentLoaded', () => {
     };
 
     input.addEventListener('input', () => {
-        invalidateLastDelivery();
         hidden.value = '';
-        resetKardex();
+        clearHistory();
         clearTimeout(timer);
         const q = input.value.trim();
 
@@ -1412,14 +1244,11 @@ document.addEventListener('DOMContentLoaded', () => {
 
         hidden.value = option.dataset.id;
         input.value = option.dataset.label;
+        hidden.dispatchEvent(new Event('change'));
         closeResults();
-        refreshLastDelivery();
+        refreshHistory();
     });
 
-    eppSelect?.addEventListener('change', () => {
-        renderDeliveryAttributes();
-        refreshLastDelivery();
-    });
 
     document.addEventListener('click', (event) => {
         if (!event.target.closest('.epp-autocomplete')) {
@@ -1427,10 +1256,8 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
 
-    renderDeliveryAttributes();
-
-    if (hidden.value) {
-        refreshLastDelivery();
+    if (hidden.value && !input.closest('.epp-modal').hidden) {
+        refreshHistory();
     }
 });
 </script>

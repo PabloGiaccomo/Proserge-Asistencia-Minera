@@ -34,6 +34,13 @@ pertenece a la parada, se rechaza y se vuelve al plan valido.
 El guardado de plan operativo incluye `plan_id` como campo oculto para que el
 backend reemplace solo los grupos del plan seleccionado.
 
+En **Lista de actividades**, cada actividad permite elegir **AIT trabajo** u
+**OT obligatorio**. Al elegir OT se exige una referencia y se guarda en su
+propia columna. Al cambiar de tipo y guardar, se conserva la referencia del
+tipo elegido. Las actividades históricas mantienen su AIT y la duplicación del
+plan copia la referencia registrada. Antes de publicar, aplicar la migración
+que agrega `rq_mina_actividades.ot_obligatorio`.
+
 ## Guardado y recuperacion del editor web
 
 El editor carga los datos guardados en el sistema. Cuando hay una copia

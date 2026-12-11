@@ -4,6 +4,7 @@
 @continue($group === 'pending' && ($detail['processed_quantity'] ?? 0) > 0)
 <tr><td>
 {{ data_get($detail, 'snapshot.real.nombre', data_get($detail, 'snapshot.solicitado.nombre', $detail['epp_name'] ?? 'EPP')) }}
+@if($deliveryDate = \App\Modules\Epps\Support\EppDeliveryDate::fromSignedLine($payload, $detail))<br>Fecha de entrega: {{ $deliveryDate->format('d/m/Y') }}@endif
 @if(data_get($detail, 'snapshot.solicitado.nombre') && data_get($detail, 'snapshot.real.nombre') !== data_get($detail, 'snapshot.solicitado.nombre'))<br>Solicitado: {{ data_get($detail, 'snapshot.solicitado.nombre') }}@endif
 <br>{{ $detail['size'] ?? '' }} {{ $detail['color'] ?? '' }}
 @foreach(($detail['attributes'] ?? []) as $key => $value)<br>{{ $key }}: {{ $value }}@endforeach

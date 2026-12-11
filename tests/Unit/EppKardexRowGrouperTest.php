@@ -7,6 +7,18 @@ use PHPUnit\Framework\TestCase;
 
 class EppKardexRowGrouperTest extends TestCase
 {
+    public function test_same_signed_batch_never_combines_different_destination_mines(): void
+    {
+        $base = ['date' => '2026-10-09', 'code' => 'D', 'batch_id' => 'signed-return', 'quantity' => 1];
+        $rows = EppKardexRowGrouper::group([
+            $base + ['column_key' => 'casco', 'mina_destino_id' => 'mine-a'],
+            $base + ['column_key' => 'chaleco', 'mina_destino_id' => 'mine-b'],
+        ]);
+        $this->assertCount(2, $rows);
+        $this->assertCount(1, $rows[0]['cells']);
+        $this->assertCount(1, $rows[1]['cells']);
+    }
+
     public function test_units_share_rows_only_across_different_columns(): void
     {
         $base = ['date' => '2026-10-09', 'code' => 'N', 'batch_id' => 'signed-a'];

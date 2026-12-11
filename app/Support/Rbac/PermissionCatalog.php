@@ -39,6 +39,8 @@ class PermissionCatalog
         'oficinas' => 'Oficinas',
         'usuarios' => 'Usuarios',
         'roles' => 'Roles',
+        'apariencia' => 'Empresa y apariencia',
+        'smtp' => 'Correo SMTP',
     ];
 
     /** @var array<int, string> */
@@ -257,6 +259,7 @@ class PermissionCatalog
             'crear',
             'editar',
             'actualizar',
+            'eliminar',
             'aprobar',
             'administrar',
         ],
@@ -269,6 +272,8 @@ class PermissionCatalog
         'oficinas' => ['ver', 'crear', 'editar', 'actualizar', 'eliminar'],
         'usuarios' => ['ver', 'crear', 'editar', 'actualizar', 'eliminar', 'activar', 'desactivar', 'asignar', 'configurar', 'scope', 'administrar'],
         'roles' => ['ver', 'crear', 'editar', 'actualizar', 'eliminar', 'activar', 'desactivar', 'duplicar', 'administrar'],
+        'apariencia' => ['ver', 'actualizar'],
+        'smtp' => ['ver', 'actualizar', 'probar'],
     ];
 
     public static function modules(): array

@@ -2,9 +2,7 @@
 
 namespace App\Modules\Epps\Requests;
 
-use Illuminate\Foundation\Http\FormRequest;
-
-class DownloadEppKardexRequest extends FormRequest
+class DownloadEppKardexRequest extends EppKardexFilterRequest
 {
     public function authorize(): bool
     {
@@ -19,6 +17,6 @@ class DownloadEppKardexRequest extends FormRequest
 
     public function rules(): array
     {
-        return ['personal_id' => ['required', 'uuid', 'exists:personal,id'], 'fecha_desde' => ['required', 'date_format:Y-m-d'], 'fecha_hasta' => ['required', 'date_format:Y-m-d', 'after_or_equal:fecha_desde']];
+        return array_replace(parent::rules(), ['fecha_desde' => ['required', 'date_format:Y-m-d'], 'fecha_hasta' => ['required', 'date_format:Y-m-d', 'after_or_equal:fecha_desde']]);
     }
 }

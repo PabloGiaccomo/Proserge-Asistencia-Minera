@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\EppEntrega;
+use App\Models\Mina;
 use App\Models\Personal;
 use App\Models\Rol;
 use App\Models\Usuario;
@@ -69,7 +70,8 @@ class EppKardexPresentationTest extends TestCase
         $worker = Personal::query()->create(['id' => (string) Str::uuid(), 'dni' => (string) random_int(10000000, 99999999), 'nombre_completo' => 'PRUEBA FIRMA TRANSPARENTE', 'puesto' => 'OPERARIO', 'qr_code' => (string) Str::uuid(), 'estado' => 'ACTIVO']);
         $product = app(EppService::class)->storeCatalog(['nombre' => 'CASCO', 'vida_util_dias' => 365]);
         $service = app(EppDeliverySignatureService::class);
-        $operation = $service->prepare(['personal_id' => $worker->id, 'epp_id' => $product->id, 'cantidad' => 1, 'fecha_entrega' => '2026-10-09', 'submission_uuid' => (string) Str::uuid()], $actor);
+        $mine = Mina::query()->create(['id' => (string) Str::uuid(), 'nombre' => 'DESTINO FIRMA', 'unidad_minera' => 'UM TEST', 'estado' => 'ACTIVO']);
+        $operation = $service->prepare(['personal_id' => $worker->id, 'epp_id' => $product->id, 'cantidad' => 1, 'fecha_entrega' => '2026-10-09', 'mina_destino_id' => $mine->id, 'submission_uuid' => (string) Str::uuid()], $actor);
         $operation->refresh();
         $image = imagecreatetruecolor(600, 300);
         imagealphablending($image, false);
@@ -86,7 +88,7 @@ class EppKardexPresentationTest extends TestCase
         $acceptances = [$operation->fresh()->aceptacion];
         $acceptances[0]->update(['firmado_at_utc' => '2026-10-09 18:00:00']);
         foreach (['2026-10-10', '2026-10-11'] as $index => $date) {
-            $next = $service->prepare(['personal_id' => $worker->id, 'epp_id' => $product->id, 'cantidad' => 1, 'fecha_entrega' => $date, 'submission_uuid' => (string) Str::uuid()], $actor);
+            $next = $service->prepare(['personal_id' => $worker->id, 'epp_id' => $product->id, 'cantidad' => 1, 'fecha_entrega' => $date, 'mina_destino_id' => $mine->id, 'submission_uuid' => (string) Str::uuid()], $actor);
             $next->refresh();
             $nextInput = array_replace($input, ['submission_uuid' => $next->submission_uuid, 'review_hash' => $next->resumen_sha256, 'review_version' => $next->version]);
             $service->confirm($next, EppSignaturePayload::fromArray($nextInput), $actor);

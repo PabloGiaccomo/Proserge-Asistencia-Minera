@@ -22,3 +22,20 @@
 Homestead.json
 Homestead.yaml
 Thumbs.db
+
+# Artefactos locales de agentes, grafos y respaldos (no versionar)
+/.agents
+/.codex-tmp
+/graphify-out
+/app/graphify-out
+/architecture-graph-clean
+/outputs
+/public/hot.disabled
+/storage/codex_doc_builder
+/storage/codex_outputs
+/storage/deploy-backups
+/storage/deploy-fixes
+/tools
+/nul
+/index.blade.php
+/_fix_ident*.php

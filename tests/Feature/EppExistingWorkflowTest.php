@@ -49,7 +49,9 @@ class EppExistingWorkflowTest extends TestCase
         $this->actor = Usuario::query()->create(['id' => (string) Str::uuid(), 'email' => Str::uuid().'@test.local', 'password' => bcrypt('secret'), 'rol_id' => $role->id, 'estado' => 'ACTIVO']);
         $this->worker = Personal::query()->create(['id' => (string) Str::uuid(), 'dni' => (string) random_int(10000000, 99999999), 'nombre_completo' => 'PRUEBA FIRMA FLUJO EXISTENTE', 'puesto' => 'OPERARIO', 'estado' => 'ACTIVO', 'qr_code' => (string) Str::uuid()]);
         $product = app(EppService::class)->storeCatalog(['nombre' => 'CASCO FLUJO EXISTENTE', 'vida_util_dias' => 365, 'requiere_color' => true, 'colores' => 'BLANCO,ROJO']);
+        $destination = Mina::query()->create(['id' => (string) Str::uuid(), 'nombre' => 'DESTINO FLUJO EXISTENTE', 'unidad_minera' => 'UM TEST', 'estado' => 'ACTIVO']);
         $this->delivery = ['personal_id' => $this->worker->id, 'epp_id' => $product->id, 'cantidad' => 2, 'color' => 'BLANCO', 'fecha_entrega' => '2026-10-09', 'submission_uuid' => (string) Str::uuid()];
+        $this->delivery['mina_destino_id'] = $destination->id;
         $this->session = ['auth_token' => 'test-token', 'user_id' => $this->actor->id, 'user' => ['id' => $this->actor->id, 'email' => $this->actor->email, 'permissions' => PermissionMatrix::effectivePermissions($this->actor)]];
     }
 
@@ -106,6 +108,7 @@ class EppExistingWorkflowTest extends TestCase
         $this->get($url.'&page=2')->assertForbidden();
         $mine = Mina::query()->create(['id' => (string) Str::uuid(), 'nombre' => 'MINA KARDEX '.Str::uuid(), 'unidad_minera' => 'UM TEST', 'estado' => 'ACTIVO']);
         UsuarioMinaScope::query()->create(['id' => (string) Str::uuid(), 'usuario_id' => $this->actor->id, 'mina_id' => $mine->id]);
+        UsuarioMinaScope::query()->create(['id' => (string) Str::uuid(), 'usuario_id' => $this->actor->id, 'mina_id' => $this->delivery['mina_destino_id']]);
         PersonalMina::query()->create(['id' => (string) Str::uuid(), 'personal_id' => $this->worker->id, 'mina_id' => $mine->id, 'estado' => 'EN_PROCESO', 'activo' => true]);
         $this->get($url.'&page=2')->assertOk()->assertJsonCount(20, 'data.kardex.rows');
         $role->update(['permisos' => PermissionCatalog::matrixFromSelections([])]);
@@ -204,6 +207,7 @@ class EppExistingWorkflowTest extends TestCase
         $confirmer = Usuario::query()->create(['id' => (string) Str::uuid(), 'email' => Str::uuid().'@test.local', 'password' => bcrypt('secret'), 'rol_id' => $role->id, 'estado' => 'ACTIVO']);
         $mine = Mina::query()->create(['id' => (string) Str::uuid(), 'nombre' => 'MINA DEVOLUCION '.Str::uuid(), 'unidad_minera' => 'UM TEST', 'estado' => 'ACTIVO']);
         UsuarioMinaScope::query()->create(['id' => (string) Str::uuid(), 'usuario_id' => $confirmer->id, 'mina_id' => $mine->id]);
+        UsuarioMinaScope::query()->create(['id' => (string) Str::uuid(), 'usuario_id' => $confirmer->id, 'mina_id' => $this->delivery['mina_destino_id']]);
         PersonalMina::query()->create(['id' => (string) Str::uuid(), 'personal_id' => $this->worker->id, 'mina_id' => $mine->id, 'estado' => 'EN_PROCESO', 'activo' => true]);
         $session = ['auth_token' => 'test-token', 'user_id' => $confirmer->id, 'user' => ['id' => $confirmer->id, 'email' => $confirmer->email, 'permissions' => PermissionMatrix::effectivePermissions($confirmer)]];
         $this->withSession($session)->get(route('epps.delivery-signature.review', $operation))->assertOk();
@@ -258,7 +262,7 @@ class EppExistingWorkflowTest extends TestCase
         $operation = EppOperacion::query()->where('submission_uuid', $this->delivery['submission_uuid'])->firstOrFail();
         $this->assertNull($operation->almacen_id);
         $this->assertSame(0, $operation->entregas()->count());
-        $this->get(route('epps.delivery-signature.review', $operation))->assertOk()->assertSee('CASCO FLUJO EXISTENTE')->assertSee('BLANCO')->assertSee('2026-10-09')->assertSee('Firma del trabajador')->assertDontSee('Seleccionar almacen');
+        $this->get(route('epps.delivery-signature.review', $operation))->assertOk()->assertSee('CASCO FLUJO EXISTENTE')->assertSee('BLANCO')->assertSee('09/10/2026')->assertSee('Firma del trabajador')->assertDontSee('Seleccionar almacen');
         $this->post(route('epps.delivery-signature.confirm', $operation), $this->signature($operation))->assertSessionHasNoErrors()->assertRedirect('/logistica?tab=entregas');
         $operation->refresh()->load('aceptacion');
         $this->assertSame('FIRMADO', $operation->estado);
@@ -283,7 +287,7 @@ class EppExistingWorkflowTest extends TestCase
     public function test_multiple_catalog_items_are_visible_and_registered_with_one_acceptance(): void
     {
         $vest = app(EppService::class)->storeCatalog(['nombre' => 'CHALECO LOTE FIRMA', 'vida_util_dias' => 180, 'requiere_talla' => true, 'tallas' => 'M,L']);
-        $data = ['personal_id' => $this->worker->id, 'fecha_entrega' => '2026-10-09', 'submission_uuid' => (string) Str::uuid(), 'items' => [
+        $data = ['mina_destino_id' => $this->delivery['mina_destino_id'], 'personal_id' => $this->worker->id, 'fecha_entrega' => '2026-10-09', 'submission_uuid' => (string) Str::uuid(), 'items' => [
             ['epp_id' => $this->delivery['epp_id'], 'cantidad' => 2, 'color' => 'BLANCO'],
             ['epp_id' => $vest->id, 'cantidad' => 3, 'talla' => 'L', 'observacion' => 'Entrega conjunta'],
         ]];
@@ -308,7 +312,7 @@ class EppExistingWorkflowTest extends TestCase
     public function test_change_to_second_item_prevents_all_deliveries_and_the_signature(): void
     {
         $vest = app(EppService::class)->storeCatalog(['nombre' => 'CHALECO CAMBIO LOTE', 'vida_util_dias' => 180]);
-        $data = ['personal_id' => $this->worker->id, 'fecha_entrega' => '2026-10-09', 'submission_uuid' => (string) Str::uuid(), 'items' => [
+        $data = ['mina_destino_id' => $this->delivery['mina_destino_id'], 'personal_id' => $this->worker->id, 'fecha_entrega' => '2026-10-09', 'submission_uuid' => (string) Str::uuid(), 'items' => [
             ['epp_id' => $this->delivery['epp_id'], 'cantidad' => 2, 'color' => 'BLANCO'], ['epp_id' => $vest->id, 'cantidad' => 1],
         ]];
         $this->withSession($this->session)->post(route('epps.entregas.store'), $data)->assertSessionHasNoErrors();
@@ -322,7 +326,7 @@ class EppExistingWorkflowTest extends TestCase
 
     public function test_invalid_second_item_does_not_leave_a_partial_review(): void
     {
-        $data = ['personal_id' => $this->worker->id, 'fecha_entrega' => '2026-10-09', 'submission_uuid' => (string) Str::uuid(), 'items' => [
+        $data = ['mina_destino_id' => $this->delivery['mina_destino_id'], 'personal_id' => $this->worker->id, 'fecha_entrega' => '2026-10-09', 'submission_uuid' => (string) Str::uuid(), 'items' => [
             ['epp_id' => $this->delivery['epp_id'], 'cantidad' => 2, 'color' => 'BLANCO'], ['epp_id' => $this->delivery['epp_id'], 'cantidad' => 1, 'color' => 'INVALIDO'],
         ]];
         $this->withSession($this->session)->post(route('epps.entregas.store'), $data)->assertSessionHas('error');
@@ -584,17 +588,45 @@ class EppExistingWorkflowTest extends TestCase
         $this->assertCount(1, collect($sheet->getDrawingCollection())->filter(fn ($image) => $image->getDescription() === 'Firma del trabajador - cierre'));
     }
 
+    public function test_formatted_kardex_compacts_columns_in_screen_order(): void
+    {
+        $service = app(EppService::class);
+        $gloves = $service->storeCatalog(['nombre' => 'GUANTES SHOWA', 'vida_util_dias' => 365]);
+        $vest = $service->storeCatalog(['nombre' => 'CHALECO', 'vida_util_dias' => 365]);
+        $service->deliver(array_replace($this->delivery, ['epp_id' => $gloves->id, 'cantidad' => 1, 'fecha_entrega' => '2026-09-01']), $this->actor);
+        $service->deliver(array_replace($this->delivery, ['epp_id' => $vest->id, 'cantidad' => 1, 'fecha_entrega' => '2026-09-02']), $this->actor);
+
+        $excel = app(EppKardexExcelService::class);
+        $onlyGloves = $excel->workbook($this->worker, $this->actor, '2026-09-01', '2026-09-01');
+        $this->assertSame('Guantes Showa', $onlyGloves->getSheet(0)->getCell('C12')->getValue());
+        $this->assertSame('N', $onlyGloves->getSheet(0)->getCell('C14')->getValue());
+        $this->assertNull($onlyGloves->getSheet(1)->getCell('W5')->getValue());
+
+        $matrix = $service->personalKardex($this->worker->id, $this->actor, ['page' => 1, 'per_page' => 20], [
+            'fecha_desde' => '2026-09-01', 'fecha_hasta' => '2026-09-02',
+        ])['kardex'];
+        $sheet = $excel->workbook($this->worker, $this->actor, '2026-09-01', '2026-09-02')->getSheet(0);
+        $labels = array_map(fn ($cell) => trim(preg_replace('/\s+/', ' ', preg_replace('/[.…]+/u', '', (string) $sheet->getCell($cell)->getValue()))), ['C12', 'D12']);
+        $this->assertSame(array_column($matrix['items'], 'label'), $labels);
+        $this->assertSame(['Chaleco( )', 'Guantes Showa'], $labels);
+        $this->assertNull($sheet->getCell('E12')->getValue());
+        $this->assertSame('N', $sheet->getCell('D14')->getValue());
+        $this->assertSame('N', $sheet->getCell('C15')->getValue());
+    }
+
     public function test_formatted_kardex_never_truncates_unknown_items_or_more_than_twenty_dates(): void
     {
-        foreach (range(1, 21) as $index) {
+        foreach (range(1, 57) as $index) {
             $product = app(EppService::class)->storeCatalog(['nombre' => $index === 1 ? '=SUM' : 'ARTICULO ESPECIAL NUMERO '.$index, 'vida_util_dias' => 365]);
-            app(EppService::class)->deliver(array_replace($this->delivery, ['epp_id' => $product->id, 'fecha_entrega' => '2026-09-'.str_pad($index, 2, '0', STR_PAD_LEFT)]), $this->actor);
+            app(EppService::class)->deliver(array_replace($this->delivery, ['epp_id' => $product->id, 'fecha_entrega' => '2026-09-'.str_pad(min($index, 21), 2, '0', STR_PAD_LEFT)]), $this->actor);
         }
         $response = $this->withSession($this->session)->get(route('epps.evidence.excel', ['personal_id' => $this->worker->id, 'fecha_desde' => '2026-09-01', 'fecha_hasta' => '2026-09-30']))->assertOk();
         $book = $this->readKardexExcel($response->streamedContent());
-        $this->assertGreaterThan(2, $book->getSheetCount());
+        $this->assertSame(3, $book->getSheetCount());
+        $this->assertNotNull($book->getSheet(2)->getCell('C5')->getValue());
+        $this->assertNull($book->getSheet(2)->getCell('D5')->getValue());
         $all = collect($book->getAllSheets())->flatMap(fn ($sheet) => collect($sheet->toArray(null, true, true, false))->flatten())->filter()->implode('|');
-        foreach (range(2, 21) as $index) {
+        foreach (range(2, 57) as $index) {
             $this->assertStringContainsString('ARTICULO ESPECIAL NUMERO '.$index, $all);
         }
         $this->assertSame('21/09/2026', $book->getSheetByName('Anterior')->getCell('B55')->getFormattedValue());
@@ -656,7 +688,7 @@ class EppExistingWorkflowTest extends TestCase
     public function test_kardex_groups_signed_batch_quantities_identically_in_screen_and_excel(): void
     {
         $vest = app(EppService::class)->storeCatalog(['nombre' => 'CHALECO AGRUPADO', 'vida_util_dias' => 180]);
-        $input = ['personal_id' => $this->worker->id, 'fecha_entrega' => '2026-10-09', 'submission_uuid' => (string) Str::uuid(), 'items' => [
+        $input = ['mina_destino_id' => $this->delivery['mina_destino_id'], 'personal_id' => $this->worker->id, 'fecha_entrega' => '2026-10-09', 'submission_uuid' => (string) Str::uuid(), 'items' => [
             ['epp_id' => $this->delivery['epp_id'], 'cantidad' => 3, 'color' => 'BLANCO'],
             ['epp_id' => $vest->id, 'cantidad' => 2],
         ]];
@@ -710,7 +742,7 @@ class EppExistingWorkflowTest extends TestCase
     public function test_kardex_never_overwrites_two_items_that_share_one_template_column(): void
     {
         $otherHelmet = app(EppService::class)->storeCatalog(['nombre' => 'CASCO SEGUNDO MODELO', 'vida_util_dias' => 365]);
-        $input = ['personal_id' => $this->worker->id, 'fecha_entrega' => '2026-10-09', 'submission_uuid' => (string) Str::uuid(), 'items' => [
+        $input = ['mina_destino_id' => $this->delivery['mina_destino_id'], 'personal_id' => $this->worker->id, 'fecha_entrega' => '2026-10-09', 'submission_uuid' => (string) Str::uuid(), 'items' => [
             ['epp_id' => $this->delivery['epp_id'], 'cantidad' => 1, 'color' => 'BLANCO'],
             ['epp_id' => $otherHelmet->id, 'cantidad' => 1],
         ]];

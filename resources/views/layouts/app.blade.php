@@ -1,16 +1,17 @@
 <!DOCTYPE html>
+@php
+    $companyTheme = app(\App\Modules\System\Services\CompanyAppearance::class)->current();
+@endphp
 <html lang="es">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="csrf-token" content="{{ csrf_token() }}">
-    <title>@yield('title', 'Proserge')</title>
-    <link rel="icon" href="{{ asset('favicon.ico') }}?v=2" sizes="any">
-    <link rel="icon" type="image/png" href="{{ asset('img/LogoProserge.png') }}?v=2">
-    <link rel="apple-touch-icon" href="{{ asset('img/LogoProserge.png') }}?v=2">
+    <title>{{ str_replace(' - Proserge', ' - '.$companyTheme['nombre'], $__env->yieldContent('title', $companyTheme['nombre'])) }}</title>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
     @include('partials.vite-assets')
     @stack('styles')
+    @include('partials.appearance-head', ['theme' => $companyTheme])
 </head>
 <body>
     <div class="app-layout with-sidebar">
@@ -30,7 +31,7 @@
                 @endif
                 @yield('content')
             </main>
-            <footer class="app-footer"><span>&copy; {{ date('Y') }} Proserge</span></footer>
+            <footer class="app-footer"><span>&copy; {{ date('Y') }} {{ $companyTheme['nombre'] }}</span></footer>
         </div>
     </div>
 

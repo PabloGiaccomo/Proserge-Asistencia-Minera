@@ -333,6 +333,7 @@
                                         <th>SAIT</th>
                                         <th>Sector / Area</th>
                                         <th>AIT trabajo</th>
+                                        <th>OT obligatorio</th>
                                         <th>Trabajos relevantes</th>
                                         <th>Supervisores</th>
                                         <th>Semana / turnos</th>
@@ -343,7 +344,8 @@
                                         <tr>
                                             <td>{{ $actividad['sait'] ?? '-' }}</td>
                                             <td>{{ trim(($actividad['sector'] ?? '').' / '.($actividad['area'] ?? ''), ' /') ?: '-' }}</td>
-                                            <td>{{ $actividad['ait_trabajo'] ?? '-' }}</td>
+                                            <td>{{ ($actividad['ait_trabajo'] ?? '') !== '' ? $actividad['ait_trabajo'] : '—' }}</td>
+                                            <td>{{ ($actividad['ot_obligatorio'] ?? '') !== '' ? $actividad['ot_obligatorio'] : '—' }}</td>
                                             <td>{{ $actividad['detalle_trabajos_relevantes'] ?? '-' }}</td>
                                             <td>
                                                 <div class="rqm-plan-turnos">

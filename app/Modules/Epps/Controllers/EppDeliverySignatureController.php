@@ -38,7 +38,7 @@ class EppDeliverySignatureController extends WebPageController
         }
         $response = redirect('/logistica?tab=entregas')->with($confirmed->verificacion_evidencia['valid'] ? 'success' : 'warning', $confirmed->verificacion_evidencia['valid'] ? 'Movimiento registrado con firma del trabajador. La evidencia esta disponible en el Kardex.' : 'Movimiento registrado con alerta de integridad. Revisa la evidencia.');
         if (! empty($confirmed->resumen_json['input']['_epp_add_another']) && $confirmed->verificacion_evidencia['valid']) {
-            $response->withInput(['_epp_open_modal' => 'eppDeliveryModal', 'personal_id' => $confirmed->personal_id, 'personal_label' => $confirmed->resumen_json['worker']['name'], 'fecha_entrega' => $confirmed->resumen_json['date']]);
+            $response->withInput(['_epp_open_modal' => 'eppDeliveryModal', 'personal_id' => $confirmed->personal_id, 'personal_label' => $confirmed->resumen_json['worker']['name'], 'fecha_entrega' => $confirmed->resumen_json['date'], 'mina_destino_id' => data_get($confirmed->resumen_json, 'destination.mine_id')]);
         }
 
         return $response;

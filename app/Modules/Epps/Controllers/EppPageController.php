@@ -8,6 +8,7 @@ use App\Models\ParadaHerramientaCatalogo;
 use App\Models\Personal;
 use App\Models\Usuario;
 use App\Modules\Epps\Requests\DownloadEppKardexRequest;
+use App\Modules\Epps\Requests\EppKardexFilterRequest;
 use App\Modules\Epps\Requests\SaveEppCatalogRequest;
 use App\Modules\Epps\Services\EppDeliverySignatureService;
 use App\Modules\Epps\Services\EppKardexExcelService;
@@ -59,30 +60,34 @@ class EppPageController extends WebPageController
         ]);
     }
 
+    public function buscarPersonalKardex(Request $request): JsonResponse
+    {
+        return response()->json([
+            'items' => $this->service->searchPersonal((string) $request->query('q', ''), (int) $request->query('limit', 15), $this->eppActor(), forHistory: true),
+        ]);
+    }
+
     public function ultimaEntrega(Request $request): JsonResponse
     {
         $this->requireAuthenticatedUser();
+        $personalId = $request->string('personal_id')->trim()->toString();
+        $actor = $this->eppActor();
 
-        return response()->json([
+        return response()->json($request->boolean('list') ? [
+            'items' => $this->service->deliveryHistoryItems($personalId, $actor),
+        ] : [
             'data' => $this->service->lastDeliverySummary(
-                (string) $request->query('personal_id', ''),
-                (string) $request->query('epp_id', ''), $this->eppActor()
+                $personalId, (string) $request->query('epp_id', ''), $actor
             ),
         ])->header('Cache-Control', 'private, no-store, max-age=0');
     }
 
-    public function kardexPersonal(Request $request): JsonResponse
+    public function kardexPersonal(EppKardexFilterRequest $request): JsonResponse
     {
-        $pagination = $request->validate([
-            'page' => ['sometimes', 'integer', 'min:1', 'max:2147483647'],
-            'per_page' => ['sometimes', 'integer', 'in:20,50,100'],
-        ]);
-        $actor = Usuario::query()->with(['rol', 'rolesAdicionales'])->where('estado', 'ACTIVO')->findOrFail(session('user_id') ?: session('user.id'));
-        $worker = Personal::query()->findOrFail((string) $request->query('personal_id', ''));
-        app(EppScopeService::class)->assertPersonalAccess($actor, $worker);
-        $data = $this->service->personalKardex($worker->id, $actor, [
+        $pagination = $request->validated();
+        $data = $this->service->personalKardex((string) $request->query('personal_id', ''), $this->eppActor(), [
             'page' => (int) ($pagination['page'] ?? 1), 'per_page' => (int) ($pagination['per_page'] ?? 20),
-        ]);
+        ], $pagination);
 
         return response()->json([
             'data' => $data,
@@ -95,10 +100,7 @@ class EppPageController extends WebPageController
 
         $validated = $request->validated();
 
-        $actor = Usuario::query()->with(['rol', 'rolesAdicionales'])->where('estado', 'ACTIVO')->findOrFail(session('user_id') ?: session('user.id'));
-        app(EppScopeService::class)->assertPersonalAccess($actor, Personal::query()->findOrFail($validated['personal_id']));
-
-        return app(EppKardexExcelService::class)->download(Personal::query()->findOrFail($validated['personal_id']), $actor, $validated['fecha_desde'], $validated['fecha_hasta']);
+        return app(EppKardexExcelService::class)->download(Personal::query()->findOrFail($validated['personal_id']), $this->eppActor(), $validated['fecha_desde'], $validated['fecha_hasta'], $validated['mina_id'] ?? null);
     }
 
     public function storeCatalog(SaveEppCatalogRequest $request): RedirectResponse
@@ -133,21 +135,28 @@ class EppPageController extends WebPageController
 
     public function storeEntrega(Request $request): RedirectResponse
     {
+        if (is_string($items = $request->input('items'))) {
+            $decoded = json_decode($items, true, 64);
+            $request->merge(['items' => is_array($decoded) && array_is_list($decoded) ? $decoded : null]);
+        }
+
         $data = $request->validate([
             'personal_id' => ['required', 'uuid', 'exists:personal,id'],
+            'mina_destino_id' => ['required', 'uuid', 'exists:minas,id'],
             'epp_id' => ['required_without:items', 'nullable', 'uuid', 'exists:epp_registro,id'],
             'cantidad' => ['required_without:items', 'nullable', 'integer', 'min:1', 'max:1000'],
             'talla' => ['nullable', 'string', 'max:80'], 'color' => ['nullable', 'string', 'max:120'],
             'atributos' => ['nullable', 'array'], 'atributos.*.nombre' => ['nullable', 'string', 'max:100'], 'atributos.*.valor' => ['nullable', 'string', 'max:200'],
-            'fecha_entrega' => ['required', 'date'], 'observacion' => ['nullable', 'string', 'max:1000'],
+            'fecha_entrega' => ['required_without:items', 'nullable', 'date'], 'observacion' => ['nullable', 'string', 'max:1000'],
             'submission_uuid' => ['nullable', 'uuid'],
             '_epp_add_another' => ['nullable', 'boolean'],
             '_epp_replaces_entrega_id' => ['nullable', 'uuid', 'exists:epp_entregas,id'],
             '_epp_replacement_fecha' => ['nullable', 'date'], '_epp_replacement_motivo' => ['nullable', 'string', 'max:120'], '_epp_replacement_observacion' => ['nullable', 'string', 'max:1000'],
             'items' => ['sometimes', 'array', 'min:1', 'max:50'],
-            'items.*' => ['array:epp_id,cantidad,talla,color,atributos,observacion'],
+            'items.*' => ['array:epp_id,cantidad,fecha_entrega,talla,color,atributos,observacion'],
             'items.*.epp_id' => ['required', 'uuid', 'exists:epp_registro,id'],
             'items.*.cantidad' => ['required', 'integer', 'min:1', 'max:1000'],
+            'items.*.fecha_entrega' => ['required_without:fecha_entrega', 'nullable', 'date'],
             'items.*.talla' => ['nullable', 'string', 'max:80'],
             'items.*.color' => ['nullable', 'string', 'max:120'],
             'items.*.observacion' => ['nullable', 'string', 'max:1000'],
@@ -174,6 +183,9 @@ class EppPageController extends WebPageController
         $actor = $this->eppActor();
         $delivery = EppEntrega::query()->with('personal', 'operacion')->findOrFail($id);
         app(EppScopeService::class)->assertPersonalAccess($actor, $delivery->personal);
+        if ($delivery->mina_destino_id) {
+            app(EppScopeService::class)->assertDestinationAccess($actor, $delivery->mina_destino_id, false);
+        }
         abort_if($delivery->operacion_id && ! $delivery->operacion?->isCatalogWorkflow(), 409, 'Esta entrega usa inventario por almacen. Conserva su flujo de devolucion original.');
         $data = $request->validate(['estado' => ['required', 'in:CAMBIADO,DEVUELTO,USO_INCORRECTO,PERDIDA_OLVIDO'], 'devuelto_at' => ['required', 'date'], 'motivo_cambio' => ['nullable', 'string', 'max:120'], 'observacion' => ['nullable', 'string', 'max:1000'], 'submission_uuid' => ['nullable', 'uuid']]);
         if ($delivery->estado !== 'ENTREGADO') {

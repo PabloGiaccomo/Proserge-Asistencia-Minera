@@ -1,4 +1,7 @@
 <!DOCTYPE html>
+@php
+    $companyTheme = app(\App\Modules\System\Services\CompanyAppearance::class)->current();
+@endphp
 <html lang="es">
 <head>
     <meta charset="UTF-8">
@@ -6,9 +9,7 @@
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-    <title>@yield('title', 'Mi Marca')</title>
-    <link rel="icon" href="{{ asset('img/LogoProserge.png') }}?v=2">
-    <link rel="apple-touch-icon" href="{{ asset('img/LogoProserge.png') }}?v=2">
+    <title>{{ str_replace(' - Proserge', ' - '.$companyTheme['nombre'], $__env->yieldContent('title', 'Mi Marca')) }}</title>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     @include('partials.vite-assets')
     <style>
@@ -54,6 +55,7 @@
         .mob-animate { animation: popIn .25s ease-out; }
     </style>
     @stack('styles')
+    @include('partials.appearance-head', ['theme' => $companyTheme])
 </head>
 <body>
     @yield('content')

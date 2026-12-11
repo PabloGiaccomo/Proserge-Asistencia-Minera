@@ -4,12 +4,14 @@ namespace App\Modules\Epps\Support;
 
 use Illuminate\Support\Str;
 use PhpOffice\PhpSpreadsheet\IOFactory;
+use PhpOffice\PhpSpreadsheet\Spreadsheet;
 
 final class EppKardexTemplateColumns
 {
-    public static function definitions(): array
+    public static function definitions(?Spreadsheet $book = null): array
     {
-        $book = IOFactory::load(resource_path('epp-templates/SGC-FOR-59.xlsx'));
+        $ownsBook = $book === null;
+        $book ??= IOFactory::load(resource_path('epp-templates/SGC-FOR-59.xlsx'));
         $columns = [];
         foreach ($book->getAllSheets() as $side => $sheet) {
             $header = $side === 0 ? 12 : 5;
@@ -20,9 +22,29 @@ final class EppKardexTemplateColumns
                 }
             }
         }
-        $book->disconnectWorksheets();
+        if ($ownsBook) {
+            $book->disconnectWorksheets();
+        }
 
         return $columns;
+    }
+
+    public static function identifyEvents(array $events, array $columns): array
+    {
+        $matches = [];
+        foreach ($events as &$event) {
+            $name = $event['name'];
+            if (! array_key_exists($name, $matches)) {
+                $matches[$name] = self::match($name, $columns);
+            }
+            $column = $matches[$name];
+            $event += [
+                'epp' => $column ? trim(preg_replace('/[.…]+/u', '', $column['label'])) : $name,
+                'epp_id' => $column ? $column['side'].':'.$column['col'] : 'name:'.$name,
+            ];
+        }
+
+        return $events;
     }
 
     public static function match(string $name, array $columns): ?array

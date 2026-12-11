@@ -8,11 +8,11 @@ use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 
 class EvaluacionesHistoricalWorkbookReader
 {
-    public function read(array $privatePaths, bool $supervisorsOnly = false): array
+    public function read(array $privatePaths, bool $supervisorsOnly = false, bool $dailyOnly = false): array
     {
-        $result = ['rows' => [], 'personal_map' => [], 'attendance_headers' => [], 'issues' => []];
+        $result = ['rows' => [], 'personal_map' => [], 'personal_identity' => [], 'attendance_headers' => [], 'issues' => []];
 
-        foreach ($supervisorsOnly ? ['control'] : ['control', 'consolidado'] as $required) {
+        foreach ($supervisorsOnly || $dailyOnly ? ['control'] : ['control', 'consolidado'] as $required) {
             if (! array_key_exists($required, $privatePaths)) {
                 $result['issues'][] = ['source' => $required, 'message' => 'Falta uno de los dos libros principales.'];
             }
@@ -27,14 +27,17 @@ class EvaluacionesHistoricalWorkbookReader
 
             $reader = IOFactory::createReaderForFile($path);
             $reader->setReadDataOnly(true);
-            $reader->setLoadSheetsOnly($supervisorsOnly ? ['PERSONAL', 'EV SUPERVISORES'] : ($source === 'control'
-                ? ['PERSONAL', 'ASISTENCIA ENCABEZADO', 'ASISTENCIA DETALLE', 'EV DESEMPENO', 'EV SUPERVISORES', 'EV RESIDENTES']
-                : ['Consolidado']));
+            $reader->setLoadSheetsOnly(match (true) {
+                $dailyOnly => ['PERSONAL', 'ASISTENCIA ENCABEZADO', 'ASISTENCIA DETALLE', 'EV DESEMPENO'],
+                $supervisorsOnly => ['PERSONAL', 'EV SUPERVISORES'],
+                $source === 'control' => ['PERSONAL', 'ASISTENCIA ENCABEZADO', 'ASISTENCIA DETALLE', 'EV DESEMPENO', 'EV SUPERVISORES', 'EV RESIDENTES'],
+                default => ['Consolidado'],
+            });
             $workbook = $reader->load($path);
 
             try {
                 if ($source === 'control') {
-                    $this->readControl($workbook, $result, $supervisorsOnly);
+                    $this->readControl($workbook, $result, $supervisorsOnly, $dailyOnly);
                 } else {
                     $this->readConsolidado($workbook, $result);
                 }
@@ -46,10 +49,11 @@ class EvaluacionesHistoricalWorkbookReader
         return $result;
     }
 
-    private function readControl($workbook, array &$result, bool $supervisorsOnly = false): void
+    private function readControl($workbook, array &$result, bool $supervisorsOnly = false, bool $dailyOnly = false): void
     {
         $personal = $this->sheet($workbook, 'PERSONAL', [0 => 'Id', 1 => 'DNI'], $result);
         if ($personal) {
+            $hasNames = $dailyOnly && PersonalNormalizer::normalizeKey((string) $personal->getCell('C1')->getValue()) === 'nombrecompleto';
             foreach ($this->dataRows($personal) as [$line, $cells]) {
                 $id = trim((string) ($cells[0] ?? ''));
                 if ($id !== '') {
@@ -59,6 +63,9 @@ class EvaluacionesHistoricalWorkbookReader
                         $result['issues'][] = ['source' => 'control', 'message' => "ID interno de Personal ambiguo en fila {$line}."];
                     } else {
                         $result['personal_map'][$id] = $dni;
+                    }
+                    if ($hasNames) {
+                        $result['personal_identity'][] = ['id' => $id, 'dni' => $dni, 'name' => trim((string) ($cells[2] ?? ''))];
                     }
                 }
             }
@@ -101,6 +108,12 @@ class EvaluacionesHistoricalWorkbookReader
                 }
             }
 
+        }
+        if ($dailyOnly) {
+            $references = array_fill_keys(array_filter(array_column($result['rows'], 'detail_ref')), true);
+            $result['rows'] = array_values(array_filter($result['rows'], fn ($row) => $row['type'] === 'daily'
+                || isset($references[(string) $row['source_id']])));
+            return;
         }
         foreach ($supervisorsOnly ? ['EV SUPERVISORES' => 'supervisor'] : ['EV SUPERVISORES' => 'supervisor', 'EV RESIDENTES' => 'resident'] as $sheetName => $type) {
             $sheet = $this->sheet($workbook, $sheetName,

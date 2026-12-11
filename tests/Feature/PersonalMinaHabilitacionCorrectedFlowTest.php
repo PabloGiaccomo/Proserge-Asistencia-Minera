@@ -1706,6 +1706,23 @@ $userId = $this->createMiningOperator();
             ->assertDontSee('Catalogo general de examenes mineros');
     }
 
+    public function test_editar_examen_muestra_activos_antes_que_inactivos(): void
+    {
+        $userId = $this->createMiningOperator();
+        $this->createExam('PRUEBA INACTIVO A', ['activo' => false, 'orden' => 1]);
+        $this->createExam('PRUEBA ACTIVO B', ['activo' => true, 'orden' => 2]);
+        $this->createExam('PRUEBA ACTIVO A', ['activo' => true, 'orden' => 3]);
+
+        $this->withSession($this->sessionFor($userId))
+            ->get(route('personal.habilitacion-minera.index', ['abrir' => 'editar-examen']))
+            ->assertOk()
+            ->assertSeeInOrder([
+                '<span>PRUEBA ACTIVO B</span>',
+                '<span>PRUEBA ACTIVO A</span>',
+                '<span>PRUEBA INACTIVO A</span>',
+            ], false);
+    }
+
     public function test_menu_acciones_respeta_permisos_granulares_de_habilitacion_minera(): void
     {
         $userId = $this->createUser([

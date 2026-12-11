@@ -37,22 +37,10 @@ class FaltasPageController extends WebPageController
             ]);
         }
 
-        $items = $request->routeIs('inicio.dashboard.faltas')
-            ? $this->service->listForDashboard($user, $filters)
-            : ($this->service->list($user, $filters) ?? collect());
-        $dashboard = $this->service->dashboard($items);
-        $perPage = (int) ($filters['per_page'] ?? 10);
-        $lastPage = max(1, (int) ceil($items->count() / $perPage));
-        $page = min(max(1, (int) ($filters['page'] ?? 1)), $lastPage);
-        $data = $items->slice(($page - 1) * $perPage, $perPage)->values();
-        $pagination = [
-            'page' => $page,
-            'per_page' => $perPage,
-            'total' => $items->count(),
-            'last_page' => $lastPage,
-            'from' => $items->isEmpty() ? 0 : (($page - 1) * $perPage) + 1,
-            'to' => min($page * $perPage, $items->count()),
-        ];
+        $pageData = $this->service->pageDataForUser($user, $filters, dashboardOnly: $request->routeIs('inicio.dashboard.faltas'));
+        $data = $pageData['data'];
+        $dashboard = $pageData['dashboard'];
+        $pagination = $pageData['pagination'];
 
         return view('faltas.index', compact('data', 'dashboard', 'filters', 'pagination'));
     }

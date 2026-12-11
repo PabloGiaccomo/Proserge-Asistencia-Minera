@@ -1,5 +1,19 @@
 # Asistencia y ejecucion real
 
+## Lecturas del padron y de Faltas
+
+La sincronizacion de asistencia reutiliza las marcas previamente bloqueadas,
+indexadas por distribucion y trabajador. Una marca antigua sin distribucion se
+adopta una sola vez; se conservan la marca manual, sus datos y las escrituras
+Eloquent. La lista de columnas se consulta una vez por sincronizacion, sin
+cache persistente que oculte cambios de esquema entre peticiones.
+
+Faltas pagina el detalle en SQL por fecha e ID descendentes. Los indicadores
+de estados, tendencia, trabajadores y destinos incluyen todo el periodo y
+alcance filtrados. Para calcularlos se recorren columnas resumidas, conservando
+las reglas historicas de agrupacion; no se hidrata todo el detalle como modelos.
+La memoria del driver y el tiempo del recorrido aun dependen del volumen.
+
 ## Objetivo
 
 La asistencia deja de depender solo de `grupo_trabajo_id + trabajador_id` y

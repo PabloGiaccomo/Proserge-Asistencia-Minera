@@ -33,6 +33,8 @@ class EppEntrega extends Model
         'id',
         'personal_id',
         'epp_id',
+        'mina_destino_id',
+        'mina_destino_nombre_snapshot',
         'cantidad',
         'talla',
         'color',
@@ -75,6 +77,11 @@ class EppEntrega extends Model
     public function epp(): BelongsTo
     {
         return $this->belongsTo(EppRegistro::class, 'epp_id');
+    }
+
+    public function minaDestino(): BelongsTo
+    {
+        return $this->belongsTo(Mina::class, 'mina_destino_id');
     }
 
     public function registradoPor(): BelongsTo

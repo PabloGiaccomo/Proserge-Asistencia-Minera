@@ -16,6 +16,9 @@ return [
 
     'default' => env('MAIL_MAILER', 'log'),
 
+    'approved_smtp_hosts' => array_values(array_filter(array_map('trim', explode(',', strtolower((string) env('PROSERGE_SMTP_HOSTS', env('MAIL_HOST', ''))))))),
+    'smtp_test_recipient' => env('PROSERGE_SMTP_TEST_ADDRESS'),
+
     /*
     |--------------------------------------------------------------------------
     | Mailer Configurations

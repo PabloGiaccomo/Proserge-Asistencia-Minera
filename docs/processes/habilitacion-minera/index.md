@@ -2,6 +2,9 @@
 
 Asignaciones trabajador-mina, requisitos, intentos, estados y cargas masivas con trazabilidad.
 
+En **Editar examen**, el catálogo muestra primero los exámenes activos y luego
+los inactivos. Cada grupo conserva el orden configurado y desempata por nombre.
+
 ## Procesos
 
 | Proceso | BPMN | Visual | Alcance |

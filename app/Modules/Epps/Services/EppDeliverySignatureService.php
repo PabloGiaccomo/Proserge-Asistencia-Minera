@@ -6,12 +6,15 @@ use App\Models\EppAceptacion;
 use App\Models\EppEntrega;
 use App\Models\EppOperacion;
 use App\Models\EppRegistro;
+use App\Models\Mina;
 use App\Models\Personal;
 use App\Models\Usuario;
 use App\Modules\Epps\Support\EppCanonicalPayload;
 use App\Modules\Epps\Support\EppDeliveryDeclaration;
+use App\Modules\Epps\Support\EppDeliverySnapshot;
 use App\Modules\Epps\Support\EppSignaturePayload;
 use App\Support\Rbac\PermissionMatrix;
+use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -28,11 +31,36 @@ class EppDeliverySignatureService
         abort_unless(PermissionMatrix::userCanDirect($actor, 'epps', 'registrar'), 403);
         $worker = Personal::query()->findOrFail($closing?->personal_id ?? $input['personal_id']);
         $this->scope->assertPersonalAccess($actor, $worker);
+        if (! $closing) {
+            $this->scope->assertDestinationAccess($actor, (string) ($input['mina_destino_id'] ?? ''));
+        }
         $uuid = $input['submission_uuid'] ?? (string) Str::uuid();
 
         return DB::transaction(function () use ($input, $actor, $worker, $uuid, $closing): EppOperacion {
             $existing = EppOperacion::query()->where('submission_uuid', $uuid)->lockForUpdate()->first();
             if ($existing) {
+                if (! $closing && $existing->isCatalogWorkflow() && $existing->tipo === 'ENTREGA'
+                    && $existing->personal_id === $worker->id && $existing->registrado_por_usuario_id === $actor->id
+                    && $existing->estado === 'LISTO_PARA_FIRMA' && $existing->reserva_expires_at?->gt(now())
+                    && ! $existing->aceptacion()->exists()) {
+                    $previous = $existing->resumen_json['input'] ?? [];
+                    $next = $input;
+                    $oldMine = $previous['mina_destino_id'] ?? null;
+                    unset($previous['mina_destino_id'], $next['mina_destino_id']);
+                    if ($oldMine !== $input['mina_destino_id'] && EppCanonicalPayload::json($previous) === EppCanonicalPayload::json($next)) {
+                        $payload = $existing->resumen_json;
+                        $mine = Mina::query()->findOrFail($input['mina_destino_id']);
+                        $payload['input'] = $input;
+                        $payload['destination'] = ['mine_id' => $mine->id, 'mine_name' => $mine->nombre, 'source' => 'MANUAL'];
+                        $payload['revision'] = $existing->version + 1;
+                        foreach ($payload['details'] as &$line) {
+                            $line['delivery_input']['mina_destino_id'] = $mine->id;
+                        }
+                        unset($line);
+                        $existing->update(['version' => $payload['revision'], 'resumen_json' => $payload, 'resumen_sha256' => hash('sha256', EppCanonicalPayload::json($payload))]);
+                        $existing->eventos()->create(['actor_usuario_id' => $actor->id, 'accion' => 'DESTINO_ACTUALIZADO', 'origen' => 'WEB', 'snapshot_json' => ['mina_anterior_id' => $oldMine, 'mina_destino_id' => $mine->id, 'revision' => $payload['revision']]]);
+                    }
+                }
                 if (! $existing->isCatalogWorkflow() || $existing->personal_id !== $worker->id || $existing->registrado_por_usuario_id !== $actor->id
                     || EppCanonicalPayload::json($existing->resumen_json['input'] ?? []) !== EppCanonicalPayload::json($input)) {
                     throw new InvalidArgumentException('El envio ya corresponde a otra entrega. Vuelve a abrir el formulario.');
@@ -45,6 +73,9 @@ class EppDeliverySignatureService
             if ($originalId) {
                 $original = EppEntrega::query()->lockForUpdate()->findOrFail($originalId);
                 $this->assertOriginal($original, $worker->id);
+                if ($original->mina_destino_id) {
+                    $this->scope->assertDestinationAccess($actor, $original->mina_destino_id, false);
+                }
             }
             $lines = $closing ? [$input] : ($input['items'] ?? [$input]);
             if (count($lines) < 1 || count($lines) > 50 || ($original && count($lines) !== 1)) {
@@ -53,12 +84,24 @@ class EppDeliverySignatureService
             $operation = EppOperacion::query()->create(['personal_id' => $worker->id, 'almacen_id' => null, 'tipo' => $closing ? 'DEVOLUCION' : 'ENTREGA', 'estado' => 'LISTO_PARA_FIRMA', 'submission_uuid' => $uuid, 'registrado_por_usuario_id' => $actor->id, 'reserva_expires_at' => now()->addMinutes(30), 'observacion' => $input['observacion'] ?? null]);
             $details = [];
             foreach ($lines as $line) {
-                $deliveryInput = isset($input['items']) ? array_merge(['fecha_entrega' => $input['fecha_entrega']], $line, ['personal_id' => $worker->id]) : $input;
+                $deliveryInput = $line;
+                if (isset($input['items'])) {
+                    $date = $line['fecha_entrega'] ?? $input['fecha_entrega'] ?? null;
+                    if (! $date) {
+                        throw new InvalidArgumentException('Indica la fecha de entrega de cada EPP.');
+                    }
+                    $deliveryInput['fecha_entrega'] = CarbonImmutable::parse($date)->toDateString();
+                    $deliveryInput['mina_destino_id'] = $input['mina_destino_id'];
+                    $deliveryInput['personal_id'] = $worker->id;
+                }
                 unset($deliveryInput['items']);
                 $details[] = $this->prepareLine($operation, $deliveryInput, $closing ? $original : null, $originalId);
             }
-            $payload = ['schema_version' => 1, 'origin' => 'ENTREGAS_CAMBIOS', 'operation_id' => $operation->id, 'submission_uuid' => $uuid, 'revision' => 1, 'type' => $operation->tipo, 'declaration_version' => $closing ? 'RETURN_V1' : 'DELIVERY_V1', 'worker' => ['id' => $worker->id, 'name' => $worker->nombre_completo, 'document' => $worker->dni ?: $worker->numero_documento], 'warehouse' => ['id' => null, 'name' => null, 'mine_id' => null], 'input' => $input, 'closing_delivery_id' => $closing?->id, 'date' => $input['fecha_entrega'] ?? $input['devuelto_at'], 'details' => $details, 'pending' => [], 'rejected' => []];
+            $date = $closing ? $input['devuelto_at'] : collect($details)->min('delivery_input.fecha_entrega');
+            $payload = ['schema_version' => 1, 'origin' => 'ENTREGAS_CAMBIOS', 'operation_id' => $operation->id, 'submission_uuid' => $uuid, 'revision' => 1, 'type' => $operation->tipo, 'declaration_version' => $closing ? 'RETURN_V1' : 'DELIVERY_V1', 'worker' => ['id' => $worker->id, 'name' => $worker->nombre_completo, 'document' => $worker->dni ?: $worker->numero_documento], 'warehouse' => ['id' => null, 'name' => null, 'mine_id' => null], 'input' => $input, 'closing_delivery_id' => $closing?->id, 'date' => $date, 'details' => $details, 'pending' => [], 'rejected' => []];
             $payload['original_snapshot'] = $original?->getAttributes();
+            $mine = $closing ? null : Mina::query()->findOrFail($input['mina_destino_id']);
+            $payload['destination'] = ['mine_id' => $closing?->mina_destino_id ?? $mine?->id, 'mine_name' => $closing?->mina_destino_nombre_snapshot ?? $mine?->nombre, 'source' => 'MANUAL'];
             if (! $closing) {
                 $payload['declaration_version'] = EppDeliveryDeclaration::VERSION;
                 $payload['declaration_text'] = EppDeliveryDeclaration::TEXT;
@@ -105,6 +148,12 @@ class EppDeliverySignatureService
                     throw new InvalidArgumentException('La revision vencio. Abre nuevamente Registrar entrega.');
                 }
                 $input = $payload['input'];
+                if ($operation->tipo === 'ENTREGA') {
+                    if (empty($payload['destination']['mine_id'])) {
+                        throw new InvalidArgumentException('Selecciona la unidad minera y prepara nuevamente la entrega.');
+                    }
+                    $this->scope->assertDestinationAccess($actor, $payload['destination']['mine_id'], lock: true);
+                }
                 $worker = Personal::query()->lockForUpdate()->findOrFail($operation->personal_id);
                 if ($worker->nombre_completo !== $payload['worker']['name'] || ($worker->dni ?: $worker->numero_documento) !== $payload['worker']['document']) {
                     throw new InvalidArgumentException('La identidad del trabajador cambio. Revisa nuevamente.');
@@ -135,7 +184,7 @@ class EppDeliverySignatureService
                 $original = $originalId ? EppEntrega::query()->lockForUpdate()->findOrFail($originalId) : null;
                 if ($original) {
                     $this->assertOriginal($original, $operation->personal_id);
-                    if (EppCanonicalPayload::json($original->getAttributes()) !== EppCanonicalPayload::json($payload['original_snapshot'] ?? [])) {
+                    if (! EppDeliverySnapshot::matches($original, $payload['original_snapshot'] ?? [])) {
                         throw new InvalidArgumentException('La entrega anterior cambio. Revisa nuevamente antes de firmar.');
                     }
                 }
@@ -151,7 +200,8 @@ class EppDeliverySignatureService
                     foreach ($payload['details'] as $line) {
                         $detail = $details->get($line['id']);
                         $deliveryInput = $line['delivery_input'] ?? $input;
-                        $delivery = $original ? $this->deliveries->replaceEntrega($original->id, $deliveryInput, ['devuelto_at' => $input['_epp_replacement_fecha'] ?? $input['fecha_entrega'], 'motivo_cambio' => $input['_epp_replacement_motivo'] ?? null, 'observacion' => $input['_epp_replacement_observacion'] ?? null], $actor) : $this->deliveries->deliver($deliveryInput, $actor);
+                        $delivery = $original ? $this->deliveries->replaceEntrega($original->id, $deliveryInput, ['devuelto_at' => $input['_epp_replacement_fecha'] ?? $deliveryInput['fecha_entrega'], 'motivo_cambio' => $input['_epp_replacement_motivo'] ?? null, 'observacion' => $input['_epp_replacement_observacion'] ?? null], $actor) : $this->deliveries->deliver($deliveryInput, $actor);
+                        $delivery->update(['mina_destino_id' => $payload['destination']['mine_id'], 'mina_destino_nombre_snapshot' => $payload['destination']['mine_name']]);
                         $returnable = $detail->politica_devolucion_snapshot === 'RETORNABLE';
                         $delivery->update(['operacion_id' => $operation->id, 'operacion_detalle_id' => $detail->id, 'cantidad_original' => $delivery->cantidad, 'cantidad_pendiente_devolucion' => $returnable ? $delivery->cantidad : 0, 'politica_devolucion_snapshot' => $detail->politica_devolucion_snapshot, 'es_legacy' => false, 'estado_integridad' => 'FIRMA_VALIDA', 'estado' => $returnable ? 'ENTREGADO' : 'CONSUMIDO']);
                     }

@@ -9,6 +9,8 @@ use App\Modules\Personal\Services\PersonalIngresoBatchReviewService;
 use App\Modules\Personal\Support\PersonalFichaAccess;
 use App\Modules\Personal\Support\PersonalFichaCatalog;
 use App\Modules\Personal\Support\PersonalIngresoPurpose;
+use App\Support\Rbac\PermissionMatrix;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -23,7 +25,7 @@ class PersonalIngresoController extends WebPageController
     {
     }
 
-    public function index(Request $request): View
+    public function index(Request $request): View|JsonResponse
     {
         $filters = [
             'estado' => $request->query('estado', ''),
@@ -31,11 +33,23 @@ class PersonalIngresoController extends WebPageController
         ];
 
         $rows = $this->ingresos->list($filters);
-
-        return view('personal.fichas.ingresos', [
-            'recentBatches' => app(PersonalIngresoBatchReviewService::class)->recent($this->requireAuthenticatedUser()),
+        $listing = [
             'rows' => $rows,
             'rowsTotal' => $rows->count(),
+            'ingresosService' => $this->ingresos,
+            'canReviewBatch' => PermissionMatrix::allowsDirect(session('user.permissions', []), 'personal_ingresos', 'aprobar'),
+        ];
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'html' => view('personal.fichas.partials.ingresos-rows', $listing)->render(),
+                'total' => $listing['rowsTotal'],
+                'canReviewBatch' => $listing['canReviewBatch'],
+            ])->header('Cache-Control', 'private, no-store');
+        }
+
+        return view('personal.fichas.ingresos', $listing + [
+            'recentBatches' => app(PersonalIngresoBatchReviewService::class)->recent($this->requireAuthenticatedUser()),
             'dailyKey' => $this->ingresos->todayKey(),
             'publicUrl' => $this->ingresos->publicUrl(),
             'estadoFilter' => $filters['estado'],
@@ -48,7 +62,6 @@ class PersonalIngresoController extends WebPageController
                 'ACEPTADA' => 'Agregado a Personal',
                 'CONTRATO_NO_FIRMADO' => 'No firmo contrato',
             ],
-            'ingresosService' => $this->ingresos,
         ]);
     }
 

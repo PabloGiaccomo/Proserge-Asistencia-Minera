@@ -51,6 +51,16 @@ function values(html) {
     return schedule(html).map(row => row.fields);
 }
 
+test('opens saved OT references in the OT field and defaults historical activities to AIT', () => {
+    const historical = render([], false, { ait_trabajo: 'AIT-001' });
+    const order = render([], false, { ot_obligatorio: 'OT-002' });
+
+    assert.match(historical, /<option value="AIT" selected>/);
+    assert.match(historical, /name="[^"]+\[ait_trabajo\]"[^>]*>AIT-001<\/textarea>/);
+    assert.match(order, /<option value="OT" selected>/);
+    assert.match(order, /name="[^"]+\[ot_obligatorio\]"[^>]*required[^>]*>OT-002<\/textarea>/);
+});
+
 function submittedTurns(html, changes = {}) {
     const preservedTurnos = decode(html.match(/data-preserved-turnos="([^"]*)"/)[1]);
     const rows = schedule(html).map(({ fields, dataset }) => ({

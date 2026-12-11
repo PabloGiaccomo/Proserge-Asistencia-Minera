@@ -72,6 +72,47 @@ class EvaluacionesApiTest extends TestCase
         $second->assertStatus(422)->assertJsonPath('code', 'EVAL_DUPLICATED');
     }
 
+    public function test_administrator_can_edit_and_annul_another_workers_daily_evaluation(): void
+    {
+        $this->assertSame('proserge_app_test', DB::connection()->getDatabaseName());
+        [$minaId, $grupoId, $trabajadorId, $supervisorId] = $this->crearContexto();
+        $evaluator = $this->crearUsuario($this->rolPlannerId, $supervisorId);
+        $this->asignarScope($evaluator, $minaId);
+        $payload = $this->payloadDesempeno($grupoId, $trabajadorId);
+        $this->withToken($this->crearToken($evaluator))->postJson('/api/v1/evaluaciones/desempeno', $payload)->assertCreated();
+        $id = DB::table('evaluacion_desempeno')->where('trabajador_id', $trabajadorId)->value('id');
+
+        $this->withSession(['auth_token' => 'test', 'user_id' => $evaluator]);
+        $this->delete(route('evaluaciones.desempeno.destroy', $id), ['motivo' => 'Sin permiso de eliminación'])->assertForbidden();
+        $delegatedRole = (string) Str::uuid();
+        DB::table('roles')->insert(['id' => $delegatedRole, 'nombre' => 'EVAL_DELEGADO_'.$delegatedRole, 'estado' => 'ACTIVO',
+            'permisos' => json_encode(PermissionCatalog::matrixFromSelections(['evaluaciones' => ['ver_desempeno', 'actualizar', 'eliminar']]))]);
+        $delegate = $this->crearUsuario($delegatedRole, $this->crearPersonal($minaId, false));
+        $this->asignarScope($delegate, $minaId);
+        $scores = array_fill_keys(['desempeno_trabajo', 'orden_limpieza', 'compromiso', 'respuesta_emocional', 'seguridad_trabajo'], 2);
+        $this->withSession(['auth_token' => 'test', 'user_id' => $delegate]);
+        $this->put(route('evaluaciones.desempeno.update', $id), $scores)->assertForbidden();
+        $this->delete(route('evaluaciones.desempeno.destroy', $id), ['motivo' => 'Registro ajeno'])->assertForbidden();
+
+        $adminRole = \App\Models\Rol::query()->firstOrCreate(['nombre' => 'ADMIN'], ['id' => (string) Str::uuid(), 'estado' => 'ACTIVO']);
+        $adminRole->update(['estado' => 'ACTIVO']);
+        $admin = $this->crearUsuario($adminRole->id, $this->crearPersonal($minaId, false));
+        $this->withSession(['auth_token' => 'test', 'user_id' => $admin]);
+        $document = DB::table('personal')->where('id', $trabajadorId)->value('dni');
+        $history = route('evaluaciones.index', ['tipo' => 'desempeno', 'buscar_trabajador' => $document]);
+        $this->get($history)->assertOk()->assertSee(route('evaluaciones.desempeno.edit', $id))->assertSee('Confirmar eliminación');
+        $this->get(route('evaluaciones.desempeno.edit', $id))->assertOk()->assertSee('Seguridad en el trabajo');
+        $this->put(route('evaluaciones.desempeno.update', $id), $scores)->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('evaluacion_desempeno', ['id' => $id, 'total' => 10, 'evaluado_por_usuario_id' => $evaluator]);
+        $this->assertDatabaseHas('promedio_desempeno', ['trabajador_id' => $trabajadorId, 'promedio_total' => 10]);
+        $this->delete(route('evaluaciones.desempeno.destroy', $id))->assertSessionHasErrors('motivo');
+        $this->delete(route('evaluaciones.desempeno.destroy', $id), ['motivo' => 'Registro duplicado'])->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('evaluacion_desempeno', ['id' => $id, 'estado_revision' => 'ANULADA']);
+        $this->assertDatabaseMissing('promedio_desempeno', ['trabajador_id' => $trabajadorId]);
+        $this->assertDatabaseHas('evaluacion_asistencia_revision_eventos', ['evaluacion_id' => $id, 'actor_usuario_id' => $admin, 'estado_nuevo' => 'ANULADA']);
+        $this->get($history)->assertOk()->assertDontSee(route('evaluaciones.desempeno.edit', $id));
+    }
+
     public function test_solo_evalua_personal_valido_del_grupo(): void
     {
         [$minaId, $grupoId, , $supervisorId] = $this->crearContexto();

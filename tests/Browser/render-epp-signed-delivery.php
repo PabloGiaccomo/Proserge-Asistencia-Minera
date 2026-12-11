@@ -6,6 +6,7 @@ use App\Models\EppEntrega;
 use App\Models\EppExistencia;
 use App\Models\EppOperacion;
 use App\Models\EppRegistro;
+use App\Models\Mina;
 use App\Models\Personal;
 use App\Models\Usuario;
 use App\Modules\Epps\Services\EppService;
@@ -29,22 +30,29 @@ $warehouse = new EppAlmacen(['id' => $id(2), 'nombre' => 'ALMACEN DE PRUEBA', 'e
 $warehouse->setRelation('mina', null);
 $worker = new Personal(['id' => $id(3), 'nombre_completo' => 'TRABAJADOR DE PRUEBA MOVIL', 'dni' => '00000001']);
 $product = new EppRegistro(['id' => $id(4), 'nombre' => 'GUANTES DE SEGURIDAD', 'requiere_talla' => true, 'tallas' => ['M', 'L'], 'control_inventario' => true, 'politica_devolucion' => 'RETORNABLE']);
-$substitute = new EppRegistro(['id' => $id(5), 'nombre' => 'GUANTES DE REEMPLAZO', 'requiere_talla' => true, 'tallas' => ['M', 'L'], 'control_inventario' => true, 'politica_devolucion' => 'RETORNABLE']);
+$substitute = new EppRegistro(['id' => $id(5), 'nombre' => 'GUANTES DE REEMPLAZO', 'codigo' => 'GLV-REP', 'requiere_talla' => true, 'tallas' => ['M', 'L'], 'control_inventario' => true, 'politica_devolucion' => 'RETORNABLE']);
 $operation = new EppOperacion(['id' => $id(1), 'personal_id' => $worker->id, 'almacen_id' => $warehouse->id, 'tipo' => 'ENTREGA', 'estado' => 'LISTO_PARA_FIRMA', 'submission_uuid' => $id(6), 'version' => 2, 'resumen_sha256' => str_repeat('a', 64), 'reserva_expires_at' => now()->addMinutes(10), 'registrado_por_usuario_id' => $id(7)]);
 $operation->setRelation('personal', $worker)->setRelation('almacen', $warehouse);
 $line = ['epp_id' => $substitute->id, 'requested_epp_id' => $product->id, 'processed_quantity' => 5, 'pending_quantity' => 5, 'requested_quantity' => 10, 'return_policy' => 'RETORNABLE', 'attributes' => ['TALLA' => 'M'], 'reason' => 'Articulo equivalente revisado', 'snapshot' => ['real' => ['nombre' => $substitute->nombre], 'solicitado' => ['nombre' => $product->nombre], 'disponibilidad' => 'CONCILIADO']];
 $payload = ['worker' => ['id' => $worker->id, 'name' => $worker->nombre_completo, 'document' => $worker->dni], 'warehouse' => ['name' => $warehouse->nombre], 'details' => [$line], 'pending' => [$line], 'rejected' => []];
+$mine = new Mina(['id' => $id(20), 'nombre' => 'UNIDAD MINERA DE PRUEBA', 'estado' => 'ACTIVO']);
+$payload['destination'] = ['mine_id' => $mine->id, 'mine_name' => $mine->nombre];
 $mode = $argv[1] ?? 'review';
-if ($mode === 'catalog-form' || $mode === 'catalog-recovery') {
+if (in_array($mode, ['catalog-form', 'catalog-recovery', 'catalog-replacement'], true)) {
     $app['request']->setLaravelSession($app['session.store']);
     session()->put('user.permissions', ['epps' => ['ver' => true, 'registrar' => true]]);
     $oldInput = ['personal_id' => $worker->id, 'personal_label' => $worker->nombre_completo];
     if ($mode === 'catalog-recovery') {
-        $oldInput['items'] = [['epp_id' => $product->id, 'cantidad' => 2, 'talla' => 'M']];
+        $oldInput['mina_destino_id'] = $mine->id;
+        $oldInput['items'] = [['epp_id' => $product->id, 'cantidad' => 2, 'talla' => 'M', 'fecha_entrega' => '2026-10-03']];
+    }
+    if ($mode === 'catalog-replacement') {
+        $oldInput += ['_epp_open_modal' => 'eppDeliveryModal', '_epp_replaces_entrega_id' => $id(11), 'epp_id' => $product->id, 'talla' => 'L', 'fecha_entrega' => '2026-10-03'];
     }
     session()->flash('_old_input', $oldInput);
     $data = app(EppService::class)->pageData(['q' => 'BROWSER-ISOLATED-NONEXISTENT']);
     $data['eppsActivos'] = collect([$product, $substitute]);
+    $data['minas'] = collect([$mine]);
     echo view('epps.index', $data)->render();
 } elseif ($mode === 'catalog-return') {
     $app['request']->setLaravelSession($app['session.store']);
@@ -91,6 +99,7 @@ if ($mode === 'catalog-form' || $mode === 'catalog-recovery') {
     session()->put('user.permissions', ['epps' => ['ver' => true, 'ver_evidencia' => true, 'descargar_constancia' => true], 'logistica' => ['ver_logistica_kardex' => true]]);
     $data = app(LogisticaDashboardService::class)->pageData(['q' => 'BROWSER-ISOLATED-NONEXISTENT']);
     $data['activeTab'] = 'kardex';
+    $data['eppModule']['minas'] = collect([$mine]);
     echo view('logistica.index', $data)->render();
 } elseif ($mode === 'dashboard') {
     $data = app(LogisticaDashboardService::class)->pageData(['q' => 'BROWSER-ISOLATED-NONEXISTENT']);

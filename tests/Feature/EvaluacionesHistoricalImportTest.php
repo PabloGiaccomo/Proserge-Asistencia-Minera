@@ -507,6 +507,175 @@ class EvaluacionesHistoricalImportTest extends TestCase
         }
     }
 
+    public function test_daily_history_uses_one_control_book_and_separate_confirmation_lock(): void
+    {
+        Storage::fake('local');
+        config()->set('evaluaciones.historical_import_enabled', false);
+        $actor = $this->administrator(['evaluaciones' => ['administrar', 'evaluar_desempeno']]);
+        $worker = $this->personal('87231546');
+        $files = $this->historicalBooks('87231546');
+        try {
+            DB::table('evaluaciones_import_lotes')->insert([
+                'id' => (string) Str::uuid(), 'confirmation_key' => 'HISTORICAL', 'estado' => 'CONFIRMADO',
+                'hash' => str_repeat('a', 64), 'manifest_path' => 'unused.json', 'created_by_usuario_id' => $actor->id,
+            ]);
+            $book = IOFactory::load($files['control']);
+            $book->getSheetByName('EV DESEMPENO')->setCellValue('O2', 'NO');
+            $book->getSheetByName('EV DESEMPENO')->setCellValue('B2', '2025-05-01');
+            (new Xlsx($book))->save($files['control']);
+            $book->disconnectWorksheets();
+            $this->withSession($this->webSession($actor))->get(route('evaluaciones.index'))->assertSee('Cargar historial diario');
+            $service = app(EvaluacionesHistoricalImportService::class);
+            $preview = $service->previewDaily($actor, $files['control']);
+            $this->assertTrue($preview['ok']);
+            $this->assertSame(1, $preview['counts']['proposed']);
+            $this->assertSame(0, $preview['counts']['blocked']);
+            $this->assertSame(1, $preview['counts']['warnings']);
+            $this->withSession($this->webSession($actor))->get(route('evaluaciones.historico.importar', ['lote' => $preview['lote_id'], 'tipo' => 'daily', 'estado' => 'warnings']))
+                ->assertOk()->assertSee('fechas distintas');
+            $this->assertDatabaseMissing('evaluacion_desempeno', ['trabajador_id' => $worker]);
+            $this->assertFalse($service->confirmSupervisors($actor, $preview['lote_id'], $preview['hash'])['ok']);
+            $this->withSession($this->webSession($actor))->post(route('evaluaciones.historico.confirmar'), [
+                'tipo' => 'daily', 'lote_id' => $preview['lote_id'], 'hash' => $preview['hash'], 'confirmacion' => '1',
+            ])->assertRedirect(route('evaluaciones.index', ['tipo' => 'desempeno']))->assertSessionHasNoErrors();
+            $this->assertDatabaseHas('evaluacion_desempeno', ['trabajador_id' => $worker, 'fecha' => '2025-05-01', 'total' => 15, 'tuvo_incidencia' => false, 'origen' => 'HISTORICA']);
+            $this->assertDatabaseMissing('asistencia_historica', ['trabajador_id' => $worker]);
+            $this->assertDatabaseHas('evaluaciones_import_lotes', ['confirmation_key' => 'HISTORICAL_DAILY']);
+            $this->assertFalse($service->confirmDaily($actor, $preview['lote_id'], $preview['hash'])['ok']);
+        } finally {
+            foreach ($files as $path) { unlink($path); }
+        }
+    }
+
+    public function test_daily_preview_checks_content_and_flags_possible_duplicates_without_discarding_them(): void
+    {
+        $worker = $this->personal('87231550');
+        $mine = (string) Str::uuid();
+        DB::table('minas')->insert(['id' => $mine, 'nombre' => 'MINA HISTORICA DE PRUEBA', 'unidad_minera' => 'UM HISTORICA DE PRUEBA', 'estado' => 'ACTIVO']);
+        $row = ['type' => 'daily', 'source_file' => 'control', 'source_sheet' => 'EV DESEMPENO', 'source_row' => 2,
+            'source_id' => 'EVAL-PRUEBA', 'dni_ref' => '87231550', 'date' => '2025-05-04', 'scores' => [3, 3, 3, 3, 3],
+            'hora' => 0.5, 'mine' => 'mina historica de prueba', 'observaciones' => 'Observación corregida', 'tuvo_incidencia' => 'SI'];
+        $reconciler = app(EvaluacionesHistoricalReconciler::class);
+        $mapper = app(EvaluacionesHistoricalMapper::class);
+        $check = fn (array $rows) => $mapper->map($reconciler->reconcile(['rows' => $rows], true), true);
+        $result = $check([$row]);
+        $values = $result['proposed'][0]['payload'];
+        $this->assertSame('12:00:00', $values['hora']);
+        $this->assertSame($mine, $values['mina_id']);
+        $existing = ['id' => (string) Str::uuid(), ...$values, 'observaciones' => 'Observación anterior', 'tuvo_incidencia' => false];
+        EvaluacionDesempeno::query()->create($existing);
+        $result = $check([$row]);
+        $this->assertSame(['observaciones', 'tuvo_incidencia'], $result['blocked'][0]['different_fields']);
+        $this->assertEmpty($result['unchanged']);
+        $result = $check([[...$row, 'source_id' => 'EVAL-NUEVA']]);
+        $this->assertCount(1, $result['proposed']);
+        $this->assertContains($existing['id'], $result['warnings'][0]['existing_evaluation_ids']);
+        $result = $check([[...$row, 'observaciones' => 'Observación anterior', 'tuvo_incidencia' => 'NO']]);
+        $this->assertCount(1, $result['unchanged']);
+    }
+
+    public function test_daily_preview_reports_unknown_worker_and_conflicting_attendance_without_creating_personnel(): void
+    {
+        Storage::fake('local');
+        $owner = $this->administrator();
+        $this->personal('87231547');
+        $this->personal('87231548');
+        $files = $this->historicalBooks('87231547');
+        try {
+            $book = IOFactory::load($files['control']);
+            $book->getSheetByName('ASISTENCIA DETALLE')->setCellValue('D2', '87231548');
+            $daily = $book->getSheetByName('EV DESEMPENO');
+            $daily->fromArray($daily->rangeToArray('A2:Q2'), null, 'A3');
+            $daily->setCellValue('A3', 'UNKNOWN-WORKER');
+            $daily->setCellValue('N3', '87231549');
+            $daily->fromArray($daily->rangeToArray('A2:Q2'), null, 'A4');
+            $daily->setCellValue('A4', 'VALID-WORKER');
+            $daily->setCellValue('Q4', 'DETALLE-NO-EN-EL-LIBRO');
+            (new Xlsx($book))->save($files['control']);
+            $book->disconnectWorksheets();
+
+            $service = app(EvaluacionesHistoricalImportService::class);
+            $preview = $service->previewDaily($owner, $files['control']);
+            $this->assertSame(1, $preview['counts']['proposed']);
+            $this->assertSame(2, $preview['counts']['blocked']);
+            $this->assertContains('DNI inexistente o ambiguo en Personal.', array_column($preview['manifest']['blocked'], 'reason'));
+            $this->assertContains('Referencia de asistencia incompatible con DNI o fecha.', array_column($preview['manifest']['blocked'], 'reason'));
+            $conflict = collect($preview['manifest']['blocked'])->firstWhere('source_row', 2);
+            $this->assertSame('87231547', $conflict['dni']);
+            $this->assertSame('87231548', $conflict['attendance_matches'][0]['dni']);
+            $this->assertSame(2, $conflict['attendance_matches'][0]['row']);
+            $report = $this->withSession($this->webSession($owner))->get(route('evaluaciones.historico.reporte', ['lote' => $preview['lote_id']]))->assertOk();
+            $fullCsv = $report->streamedContent();
+            $this->assertStringContainsString('87231548 · ASISTENCIA DETALLE fila 2', $fullCsv);
+            $this->assertStringContainsString('proposed,daily', $fullCsv);
+            $this->assertStringContainsString('warnings,daily', $fullCsv);
+
+            $blockedUrl = route('evaluaciones.historico.reporte', ['lote' => $preview['lote_id'], 'estado' => 'blocked']);
+            $this->withSession($this->webSession($owner))->get(route('evaluaciones.historico.importar', [
+                'lote' => $preview['lote_id'], 'tipo' => 'daily',
+            ]))->assertOk()->assertSee('Descargar filas bloqueadas')->assertSee($blockedUrl);
+            $blockedReport = $this->withSession($this->webSession($owner))->get($blockedUrl)->assertOk();
+            $this->assertStringContainsString('.xlsx', $blockedReport->headers->get('Content-Disposition'));
+            $exportPath = tempnam(sys_get_temp_dir(), 'eval-bloqueadas-');
+            try {
+                file_put_contents($exportPath, $blockedReport->streamedContent());
+                $export = IOFactory::createReader('Xlsx')->load($exportPath);
+                $sheet = $export->getSheetByName('Filas bloqueadas');
+                $this->assertSame(3, $sheet->getHighestDataRow());
+                $this->assertEqualsCanonicalizing(['OLD-EVAL', 'UNKNOWN-WORKER'], array_column($sheet->rangeToArray('C2:C3'), 0));
+                $export->disconnectWorksheets();
+            } finally {
+                unlink($exportPath);
+            }
+            $denied = $this->administrator(['evaluaciones' => ['evaluar_desempeno']]);
+            $this->withSession($this->webSession($denied))->get($blockedUrl)->assertForbidden();
+            $this->assertSame('EVAL_HIST_BLOCKED', $service->confirmDaily($owner, $preview['lote_id'], $preview['hash'])['code']);
+            $this->assertDatabaseMissing('personal', ['dni' => '87231549']);
+        } finally {
+            foreach ($files as $path) { unlink($path); }
+        }
+    }
+
+    public function test_daily_history_keeps_verified_new_dni_inactive_and_can_confirm_with_exported_exceptions(): void
+    {
+        Storage::fake('local');
+        $owner = $this->administrator();
+        $files = $this->historicalBooks('87231547');
+        try {
+            $book = IOFactory::load($files['control']);
+            $book->getSheetByName('PERSONAL')->setCellValue('C1', 'Nombre Completo')->setCellValue('C2', 'PRUEBA PERSONAL HISTORICO');
+            $daily = $book->getSheetByName('EV DESEMPENO');
+            $daily->fromArray($daily->rangeToArray('A2:Q2'), null, 'A3');
+            $daily->setCellValue('A3', 'UNKNOWN-WORKER')->setCellValue('N3', '87231549');
+            $daily->fromArray($daily->rangeToArray('A2:Q2'), null, 'A4');
+            $daily->setCellValue('A4', 'SECOND-EVAL')->setCellValue('Q4', null);
+            (new Xlsx($book))->save($files['control']);
+            $book->disconnectWorksheets();
+
+            $service = app(EvaluacionesHistoricalImportService::class);
+            $preview = $service->previewDaily($owner, $files['control']);
+            $this->assertSame(2, $preview['counts']['proposed']);
+            $this->assertSame(1, $preview['counts']['blocked']);
+            $this->assertDatabaseMissing('personal', ['dni' => '87231547']);
+            $this->assertSame('EVAL_HIST_BLOCKED', $service->confirmDaily($owner, $preview['lote_id'], $preview['hash'])['code']);
+            $this->assertTrue($service->confirmDaily($owner, $preview['lote_id'], $preview['hash'], true)['ok']);
+
+            $this->assertDatabaseHas('personal', [
+                'dni' => '87231547', 'estado' => 'INACTIVO', 'origen_registro' => 'HISTORICO', 'pendiente_regularizacion' => 1,
+            ]);
+            $workerId = DB::table('personal')->where('dni', '87231547')->value('id');
+            $this->assertDatabaseHas('evaluacion_desempeno', ['trabajador_id' => $workerId, 'source_id' => 'OLD-EVAL']);
+            $this->assertDatabaseHas('evaluacion_desempeno', ['trabajador_id' => $workerId, 'source_id' => 'SECOND-EVAL']);
+            $this->assertDatabaseMissing('personal', ['dni' => '87231549']);
+            $this->assertDatabaseMissing('evaluacion_desempeno', ['source_id' => 'UNKNOWN-WORKER']);
+            $this->withSession($this->webSession($owner))->get(route('evaluaciones.historico.reporte', [
+                'lote' => $preview['lote_id'], 'estado' => 'blocked',
+            ]))->assertOk()->assertHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        } finally {
+            foreach ($files as $path) { unlink($path); }
+        }
+    }
+
     public function test_historical_upload_page_requires_permission_and_enabled_flag(): void
     {
         config()->set('evaluaciones.historical_import_enabled', true);

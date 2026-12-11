@@ -38,6 +38,9 @@
         @endif
         @foreach(($historicalReports ?? collect()) as $report)
             <a class="btn btn-outline" href="{{ route('evaluaciones.historico.reporte', $report->id) }}">Descargar reporte{{ $report->confirmed_at ? ' · '.$report->confirmed_at->format('d/m/Y') : '' }}</a>
+            @if($report->confirmation_key === 'HISTORICAL_DAILY' && !empty($report->resumen['blocked']))
+                <a class="btn btn-outline" href="{{ route('evaluaciones.historico.reporte', ['lote' => $report->id, 'estado' => 'blocked']) }}">Descargar filas bloqueadas ({{ $report->resumen['blocked'] }})</a>
+            @endif
         @endforeach
     </header>
 
@@ -246,8 +249,19 @@
 
         <section class="eval-section">
             <div class="eval-section-heading">
-                <div><h2>Historial reciente</h2><p>Últimas evaluaciones diarias registradas.</p></div>
+                <div><h2>Historial de evaluaciones diarias</h2><p>Busca un trabajador por nombre o documento.</p></div>
+                @if(\App\Support\Rbac\PermissionMatrix::userCanDirect($user, 'evaluaciones', 'administrar') && app(\App\Modules\Evaluaciones\Services\EvaluacionesHistoricalImportService::class)->isOpen(\App\Modules\Evaluaciones\Services\EvaluacionesHistoricalImportService::DAILY))
+                    <a class="btn btn-outline" href="{{ route('evaluaciones.historico.importar', ['tipo' => 'daily']) }}">Cargar historial diario</a>
+                @endif
             </div>
+            <form method="GET" action="{{ route('evaluaciones.index') }}" class="eval-form">
+                <input type="hidden" name="tipo" value="desempeno">
+                <input type="hidden" name="fecha" value="{{ $selectedDate }}">
+                <label for="buscar-trabajador-evaluado">Trabajador
+                    <input type="search" id="buscar-trabajador-evaluado" name="buscar_trabajador" value="{{ request('buscar_trabajador') }}" maxlength="191" placeholder="Nombre o documento">
+                </label>
+                <button type="submit" class="btn btn-primary">Buscar</button>
+            </form>
             @include('evaluaciones.partials.daily-history', ['items' => $dailyHistory])
         </section>
     @elseif($activeType === 'supervisores')

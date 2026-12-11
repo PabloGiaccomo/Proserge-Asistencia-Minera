@@ -14,7 +14,9 @@ use App\Models\UsuarioMinaScope;
 use App\Modules\Notificaciones\Services\NotificationService;
 use App\Modules\Seguridad\Services\AdminProtectionService;
 use App\Modules\Seguridad\Services\RoleManagementService;
+use App\Modules\Seguridad\Services\SpatieRoleProjection;
 use App\Modules\Seguridad\Services\UsuarioTrabajadorSearchService;
+use App\Shared\Support\SearchTerms;
 use App\Support\Rbac\PermissionMatrix;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -33,13 +35,15 @@ class UsuarioPageController extends Controller
         private readonly RoleManagementService $roleService,
         private readonly NotificationService $notificationService,
         private readonly AdminProtectionService $adminProtection,
+        private readonly SpatieRoleProjection $roleProjection,
     )
     {
     }
 
     public function index(Request $request): View
     {
-        $search = trim((string) $request->query('search', ''));
+        $filters = $request->validate(['page' => ['nullable', 'integer', 'min:1'], 'search' => ['nullable', 'string', 'max:120']]);
+        $search = trim($filters['search'] ?? '');
         $estado = strtoupper(trim((string) $request->query('estado', '')));
 
         $query = Usuario::query()
@@ -50,8 +54,8 @@ class UsuarioPageController extends Controller
                 'scopesMina:id,usuario_id,mina_id',
             ]);
 
-        if ($search !== '') {
-            $needle = '%' . mb_strtolower($search) . '%';
+        foreach (SearchTerms::terms($search) as $term) {
+            $needle = '%'.addcslashes(mb_strtolower($term), '\\%_').'%';
 
             $query->where(function ($sub) use ($needle): void {
                 $sub->whereRaw('LOWER(email) LIKE ?', [$needle])
@@ -73,7 +77,8 @@ class UsuarioPageController extends Controller
             $query->where('estado', $estado);
         }
 
-        $usuarios = $query->orderBy('created_at', 'desc')->get();
+        $usuarios = $query->orderByDesc('created_at')->orderByDesc('id')
+            ->paginate(25)->withQueryString();
 
         return view('seguridad.usuarios.index', [
             'usuarios' => $usuarios,
@@ -180,14 +185,18 @@ class UsuarioPageController extends Controller
             $payload['estado'] = strtoupper((string) ($validated['estado'] ?? 'ACTIVO'));
         }
 
-        $usuario = Usuario::query()->create($payload);
+        $usuario = $this->roleProjection->mutate(function () use ($payload, $validated): Usuario {
+            $usuario = Usuario::query()->create($payload);
 
-        $this->syncAdditionalRoles(
-            $usuario,
-            $validated['rol_id'],
-            $this->normalizeRoleSelection($validated['area_role_ids'] ?? []),
-            $this->normalizeRoleSelection($validated['cargo_role_ids'] ?? []),
-        );
+            $this->syncAdditionalRoles(
+                $usuario,
+                $validated['rol_id'],
+                $this->normalizeRoleSelection($validated['area_role_ids'] ?? []),
+                $this->normalizeRoleSelection($validated['cargo_role_ids'] ?? []),
+            );
+
+            return $usuario;
+        });
 
         $this->notificationService->emit('usuario_creado', [
             'actor_user_id' => session('user.id'),
@@ -281,7 +290,7 @@ class UsuarioPageController extends Controller
 
         $validated = $request->validate($rules);
 
-        DB::transaction(function () use ($usuario, $validated): void {
+        $this->roleProjection->mutate(function () use ($usuario, $validated): void {
             $lockedUsuario = Usuario::query()
                 ->lockForUpdate()
                 ->with(['rol:id,nombre,estado', 'rolesAdicionales:id,nombre,estado'])
@@ -423,7 +432,7 @@ class UsuarioPageController extends Controller
         }
 
         try {
-            $usuario = DB::transaction(function () use ($usuario): Usuario {
+            $usuario = $this->roleProjection->mutate(function () use ($usuario): Usuario {
                 $lockedUsuario = Usuario::query()
                     ->lockForUpdate()
                     ->with(['rol:id,nombre,estado', 'rolesAdicionales:id,nombre,estado'])
@@ -533,12 +542,6 @@ class UsuarioPageController extends Controller
             return redirect()->route('usuarios.index')->with('error', 'No puedes eliminar tu propia cuenta de usuario.');
         }
 
-        try {
-            $this->adminProtection->assertUserDeleteAllowed($usuario);
-        } catch (ValidationException $exception) {
-            return redirect()->route('usuarios.index')->with('error', $this->validationMessage($exception));
-        }
-
         $conflicts = $this->adminProtection->getTransactionalDependencies($usuario);
         if (!empty($conflicts)) {
             return redirect()->route('usuarios.index')->with(
@@ -549,33 +552,45 @@ class UsuarioPageController extends Controller
 
         $email = $usuario->email;
 
-        DB::transaction(function () use ($usuario): void {
-            if (Schema::hasTable('usuario_roles')) {
-                DB::table('usuario_roles')->where('usuario_id', $usuario->id)->delete();
-            }
+        try {
+            $this->roleProjection->mutate(function () use ($usuario, $currentUserId): void {
+                $locked = Usuario::query()->whereIn('id', [$currentUserId, $usuario->id])->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+                $actor = $locked->get($currentUserId);
+                abort_unless($actor && strtoupper($actor->estado ?? 'ACTIVO') === 'ACTIVO'
+                    && PermissionMatrix::userCanDirect($actor, 'usuarios', 'eliminar') && $this->adminProtection->isSuperAdminUser($actor), 403);
+                $usuario = $locked->get($usuario->id);
+                abort_unless($usuario, 404);
+                $this->adminProtection->assertUserDeleteAllowed($usuario);
 
-            if (Schema::hasTable('usuario_mina_scope')) {
-                DB::table('usuario_mina_scope')->where('usuario_id', $usuario->id)->delete();
-            }
+                if (Schema::hasTable('usuario_roles')) {
+                    DB::table('usuario_roles')->where('usuario_id', $usuario->id)->delete();
+                }
 
-            if (Schema::hasTable('notification_preferences')) {
-                DB::table('notification_preferences')->where('usuario_id', $usuario->id)->delete();
-            }
+                if (Schema::hasTable('usuario_mina_scope')) {
+                    DB::table('usuario_mina_scope')->where('usuario_id', $usuario->id)->delete();
+                }
 
-            if (Schema::hasTable('notification_user_settings')) {
-                DB::table('notification_user_settings')->where('usuario_id', $usuario->id)->delete();
-            }
+                if (Schema::hasTable('notification_preferences')) {
+                    DB::table('notification_preferences')->where('usuario_id', $usuario->id)->delete();
+                }
 
-            if (Schema::hasTable('notification_recipients')) {
-                DB::table('notification_recipients')->where('usuario_id', $usuario->id)->delete();
-            }
+                if (Schema::hasTable('notification_user_settings')) {
+                    DB::table('notification_user_settings')->where('usuario_id', $usuario->id)->delete();
+                }
 
-            if (Schema::hasTable('auth_tokens')) {
-                DB::table('auth_tokens')->where('usuario_id', $usuario->id)->delete();
-            }
+                if (Schema::hasTable('notification_recipients')) {
+                    DB::table('notification_recipients')->where('usuario_id', $usuario->id)->delete();
+                }
 
-            $usuario->delete();
-        });
+                if (Schema::hasTable('auth_tokens')) {
+                    DB::table('auth_tokens')->where('usuario_id', $usuario->id)->delete();
+                }
+
+                $usuario->delete();
+            });
+        } catch (ValidationException $exception) {
+            return redirect()->route('usuarios.index')->with('error', $this->validationMessage($exception));
+        }
 
         $this->notificationService->emit('usuario_eliminado', [
             'actor_user_id' => session('user.id'),
@@ -688,16 +703,19 @@ class UsuarioPageController extends Controller
             return;
         }
 
-        $blockedRoleIds = Rol::query()
-            ->whereIn('nombre', ['ADMIN', 'SUPERADMIN', 'ADMIN_COPIA'])
+        $blockedRoleIds = Rol::query()->whereIn('id', $areaRoleIds->merge($cargoRoleIds)->unique())
+            ->get(['id', 'nombre', 'permisos'])
+            ->reject(fn (Rol $role): bool => RoleManagementService::allowsAdditionalAssignment($role))
             ->pluck('id')
-            ->map(fn ($id) => (string) $id)
             ->all();
+        $existingRoleIds = $usuario->rolesAdicionales()->pluck('roles.id')->all();
+        if (array_diff($blockedRoleIds, $existingRoleIds) !== []) {
+            throw ValidationException::withMessages(['roles' => 'Los roles administrativos no pueden agregarse como roles adicionales.']);
+        }
 
         $areaRoleIds = $areaRoleIds->reject(fn (string $id) => $id === $primaryRoleId)->values();
         $cargoRoleIds = $cargoRoleIds->reject(fn (string $id) => $id === $primaryRoleId)->values();
-        $areaRoleIds = $areaRoleIds->reject(fn (string $id) => in_array($id, $blockedRoleIds, true))->values();
-        $cargoRoleIds = $cargoRoleIds->reject(fn (string $id) => in_array($id, $blockedRoleIds, true))->values();
+        $cargoRoleIds = $cargoRoleIds->diff($areaRoleIds)->values();
 
         DB::table('usuario_roles')->where('usuario_id', $usuario->id)->delete();
 

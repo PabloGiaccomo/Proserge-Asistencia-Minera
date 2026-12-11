@@ -58,7 +58,7 @@ class EvaluacionesPageService
                 ? Mina::query()->activeOperational()->orderBy('nombre')->get(['id', 'nombre'])
                 : collect(),
             'dailyPending' => $access['desempeno'] && $activeType !== 'dashboard' ? $this->dailyPending($usuario, $date) : collect(),
-            'dailyHistory' => $access['desempeno'] && $activeType !== 'dashboard' ? $this->dailyHistory($usuario, $mineIds) : collect(),
+            'dailyHistory' => $access['desempeno'] && $activeType === 'desempeno' ? $this->dailyHistory($usuario, $mineIds, $historyFilters) : collect(),
             'supervisorHistory' => $access['supervisores'] && $activeType === 'supervisores' ? $this->supervisorHistory($usuario, $historyFilters) : collect(),
             'residentHistory' => $access['residentes'] && $activeType !== 'dashboard' ? $this->residentHistory($usuario) : collect(),
         ];
@@ -129,11 +129,13 @@ class EvaluacionesPageService
         })->filter(fn (array $group): bool => $group['workers']->isNotEmpty())->values();
     }
 
-    private function dailyHistory(Usuario $usuario, Collection $mineIds): Collection
+    private function dailyHistory(Usuario $usuario, Collection $mineIds, array $filters)
     {
         $canViewOthers = $this->policy->canViewOthers($usuario);
 
-        return EvaluacionDesempeno::query()
+        $search = trim($filters['buscar_trabajador'] ?? '');
+
+        return EvaluacionDesempeno::query()->noAnuladas()
             ->with(['trabajador:id,nombre_completo,puesto', 'evaluador:id,nombre_completo', 'mina:id,nombre'])
             ->when(!$canViewOthers, fn ($query) => $query->where('evaluado_por_usuario_id', $usuario->id))
             ->when($canViewOthers && !$this->policy->isPrivileged($usuario), fn ($query) => $query->where(function ($scope) use ($mineIds, $usuario): void {
@@ -141,10 +143,14 @@ class EvaluacionesPageService
                     ->orWhere(fn ($own) => $own->where('origen', 'DIRECTA')->where('evaluado_por_usuario_id', $usuario->id))
                     ->orWhere(fn ($history) => $history->where('origen', 'HISTORICA')->whereNull('mina_id'));
             }))
+            ->when($search !== '', fn ($query) => $query->whereHas('trabajador', fn ($worker) => $worker
+                ->where(fn ($match) => $match->where('nombre_completo', 'like', '%'.$search.'%')
+                    ->orWhere('dni', 'like', '%'.$search.'%')->orWhere('numero_documento', 'like', '%'.$search.'%'))))
             ->orderByDesc('fecha')
             ->orderByDesc('hora')
-            ->limit(20)
-            ->get();
+            ->orderBy('id')
+            ->simplePaginate(20, ['*'], 'pagina_diaria', $filters['pagina_diaria'] ?? 1)
+            ->withQueryString();
     }
 
     private function supervisorHistory(Usuario $usuario, array $filters)

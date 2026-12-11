@@ -183,6 +183,36 @@ php artisan about
 No incluir `npm ci && npm run build` en el comando de cPanel mientras `npm` no
 exista en ese servidor.
 
+Para la preparación de Spatie, instalar las dependencias del `composer.lock`
+con `composer install --no-dev --optimize-autoloader --no-interaction` antes
+de migrar o reconstruir las cachés de Laravel. Composer ejecuta el
+descubrimiento de paquetes. Si se entrega `vendor` ya instalado o se omiten
+los scripts, ejecutar `php artisan package:discover --no-interaction` antes
+de `php artisan config:cache`. La comparación de roles y el orden de las
+comprobaciones están en [la auditoría de autorización](security/authorization-audit.md).
+
+### Empresa, apariencia y correo SMTP
+
+Aplicar las migraciones de empresa y SMTP antes de habilitar sus formularios.
+En Administración, **Empresa y apariencia** permite configurar el nombre, el
+subtítulo, el logotipo y los colores principales. Los permisos son
+`apariencia.ver` y `apariencia.actualizar`. Cada navegador conserva su elección
+de tema. La configuración inicial conserva la marca Proserge.
+
+Para SMTP definir `PROSERGE_SMTP_HOSTS`, una lista de servidores aprobados
+separada por comas, y `PROSERGE_SMTP_TEST_ADDRESS`, el destinatario de prueba.
+En ausencia de la lista se admite el `MAIL_HOST` configurado. Después de
+actualizar las variables, reconstruir la caché de configuración. Los permisos
+son `smtp.ver`, `smtp.actualizar` y `smtp.probar`.
+
+En **Correo SMTP**, guardar el borrador y pulsar **Enviar prueba y activar**.
+Solo se activa el borrador probado. Si se guarda otro borrador, el envío sigue
+usando la configuración activa anterior o el mailer del ambiente. Las
+credenciales se cifran con `APP_KEY` y el formulario nunca las vuelve a mostrar.
+Personal y Herramientas usan el mismo origen de SMTP. El diagnóstico de QA usa
+transporte simulado. Probar la entrega real en el ambiente autorizado antes de
+usar esta configuración con destinatarios de trabajo.
+
 ## 7. Cron y tareas programadas
 
 Configurar un cron cada minuto:

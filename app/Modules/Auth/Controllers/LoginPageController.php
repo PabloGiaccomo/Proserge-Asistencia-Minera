@@ -70,7 +70,7 @@ class LoginPageController extends Controller
                     'name' => $usuario->personal?->nombre_completo ?? $usuario->email,
                     'rol' => $usuario->rol?->nombre ?? 'Usuario',
                     'roles' => $roles->map(fn ($rol) => $rol->nombre)->values()->all(),
-                    'permissions' => PermissionMatrix::normalizeForRoles($roles->all()),
+                    'permissions' => PermissionMatrix::forUserRoles($usuario, $roles->all()),
                 ],
                 'user_id' => $usuario->id,
             ]);

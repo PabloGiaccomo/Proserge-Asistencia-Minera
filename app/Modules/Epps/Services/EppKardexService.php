@@ -26,7 +26,7 @@ class EppKardexService
         if (! PermissionMatrix::userCanDirect($viewer, 'epps', 'ver_evidencia')) {
             throw new AuthorizationException('No tienes permiso para consultar evidencia EPP.');
         }
-        $this->scope->assertPersonalAccess($viewer, $worker);
+        $this->scope->assertReadablePersonal($viewer, $worker);
 
         $operations = EppOperacion::query()
             ->with(['aceptacion', 'detalles.epp', 'operacionOrigen.aceptacion'])
@@ -35,6 +35,7 @@ class EppKardexService
                 ->orWhere(fn ($catalog) => $catalog->whereNull('almacen_id')->where('resumen_json->origin', 'ENTREGAS_CAMBIOS')))
             ->whereIn('estado', [EppOperacion::ESTADO_FIRMADO, EppOperacion::ESTADO_FIRMADO_PARCIAL])
             ->orderByDesc('firmado_at')->orderByDesc('created_at')->get()
+            ->filter(fn (EppOperacion $operation) => $this->scope->canReadOperation($viewer, $operation->setRelation('personal', $worker)))
             ->map(function (EppOperacion $operation) use ($viewer): array {
                 Gate::forUser($viewer)->authorize('viewEvidence', $operation);
                 $acceptance = $operation->aceptacion;
@@ -61,7 +62,7 @@ class EppKardexService
                 ];
             });
 
-        $legacy = EppEntrega::query()->with('epp')->where('personal_id', $worker->id)->whereNull('operacion_id')->orderByDesc('fecha_entrega')->get()->map(fn (EppEntrega $delivery): array => [
+        $legacy = $this->scope->scopeDeliveries(EppEntrega::query(), $viewer)->with('epp')->where('personal_id', $worker->id)->whereNull('operacion_id')->orderByDesc('fecha_entrega')->get()->map(fn (EppEntrega $delivery): array => [
             'id' => (string) $delivery->id,
             'type' => 'LEGACY',
             'state' => (string) $delivery->estado,

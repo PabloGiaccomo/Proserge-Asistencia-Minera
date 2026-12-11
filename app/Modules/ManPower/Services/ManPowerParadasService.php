@@ -101,49 +101,46 @@ class ManPowerParadasService
             $query->whereIn('mina_id', $scopeMinaIds);
         }
 
-        return $query->orderBy('fecha_inicio')->orderByDesc('created_at')->get()->map(function (RQMina $rq) use ($fecha): array {
-            $asignadosActivos = DB::table('rq_proserge_detalle as rpd')
-                ->join('rq_proserge as rp', 'rp.id', '=', 'rpd.rq_proserge_id')
-                ->where('rp.rq_mina_id', $rq->id)
-                ->whereIn('rpd.estado', RQProsergeDetalle::ESTADOS_ACTIVOS)
-                ->count();
-            $asignadosFechaQuery = DB::table('rq_proserge_detalle as rpd')
-                ->join('rq_proserge as rp', 'rp.id', '=', 'rpd.rq_proserge_id')
-                ->where('rp.rq_mina_id', $rq->id)
-                ->whereIn('rpd.estado', RQProsergeDetalle::ESTADOS_ACTIVOS);
+        $paradas = $query->orderBy('fecha_inicio')->orderByDesc('created_at')->get();
+        if ($paradas->isEmpty()) {
+            return collect();
+        }
 
-            if ($fecha) {
-                $asignadosFechaQuery
-                    ->where(function ($rangeQuery) use ($fecha): void {
-                        $rangeQuery
-                            ->whereNull('rpd.fecha_inicio')
-                            ->orWhereDate('rpd.fecha_inicio', '<=', $fecha);
-                    })
-                    ->where(function ($rangeQuery) use ($fecha): void {
-                        $rangeQuery
-                            ->whereNull('rpd.fecha_fin')
-                            ->orWhereDate('rpd.fecha_fin', '>=', $fecha);
-                    });
-            }
+        $ids = $paradas->modelKeys();
+        $asignacionesQuery = DB::table('rq_proserge_detalle as rpd')
+            ->join('rq_proserge as rp', 'rp.id', '=', 'rpd.rq_proserge_id')
+            ->whereIn('rp.rq_mina_id', $ids)
+            ->whereIn('rpd.estado', RQProsergeDetalle::ESTADOS_ACTIVOS)
+            ->selectRaw('rp.rq_mina_id, COUNT(*) as total')
+            ->groupBy('rp.rq_mina_id');
+        if ($fecha) {
+            $asignacionesQuery->selectRaw(
+                'SUM(CASE WHEN (rpd.fecha_inicio IS NULL OR DATE(rpd.fecha_inicio) <= ?) AND (rpd.fecha_fin IS NULL OR DATE(rpd.fecha_fin) >= ?) THEN 1 ELSE 0 END) as fecha_total',
+                [$fecha, $fecha],
+            );
+        } else {
+            $asignacionesQuery->selectRaw('COUNT(*) as fecha_total');
+        }
+        $asignaciones = $asignacionesQuery->get()->keyBy('rq_mina_id');
 
-            $asignadosFecha = $asignadosFechaQuery->count();
-            $gruposCount = DB::table('grupo_trabajo')
-                ->where('rq_mina_id', $rq->id)
-                ->whereNotIn('estado', ['CANCELADO'])
-                ->count();
-            $gruposFechaQuery = DB::table('grupo_trabajo')
-                ->where('rq_mina_id', $rq->id)
-                ->whereNotIn('estado', ['CANCELADO']);
+        $gruposQuery = DB::table('grupo_trabajo')
+            ->whereIn('rq_mina_id', $ids)
+            ->whereNotIn('estado', ['CANCELADO'])
+            ->selectRaw('rq_mina_id, COUNT(*) as total')
+            ->groupBy('rq_mina_id');
+        if ($fecha) {
+            $gruposQuery->selectRaw('SUM(CASE WHEN DATE(fecha) = ? THEN 1 ELSE 0 END) as fecha_total', [$fecha]);
+        } else {
+            $gruposQuery->selectRaw('COUNT(*) as fecha_total');
+        }
+        $grupos = $gruposQuery->get()->keyBy('rq_mina_id');
+        $requeridos = DB::table('rq_mina_detalle')
+            ->whereIn('rq_mina_id', $ids)
+            ->selectRaw('rq_mina_id, SUM(COALESCE(NULLIF(cantidad_total, 0), COALESCE(cantidad, 0) + COALESCE(cantidad_backup, 0))) as total')
+            ->groupBy('rq_mina_id')
+            ->pluck('total', 'rq_mina_id');
 
-            if ($fecha) {
-                $gruposFechaQuery->whereDate('fecha', $fecha);
-            }
-
-            $gruposFecha = $gruposFechaQuery->count();
-            $totalRequerido = DB::table('rq_mina_detalle')
-                ->where('rq_mina_id', $rq->id)
-                ->sum(DB::raw('COALESCE(NULLIF(cantidad_total, 0), COALESCE(cantidad, 0) + COALESCE(cantidad_backup, 0))'));
-
+        return $paradas->map(function (RQMina $rq) use ($fecha, $asignaciones, $grupos, $requeridos): array {
             return [
                 'rq_mina_id' => $rq->id,
                 'mina_id' => $rq->mina_id,
@@ -157,11 +154,11 @@ class ManPowerParadasService
                 'fecha_fin' => optional($rq->fecha_fin)->toDateString(),
                 'estado' => $rq->estado,
                 'fecha_filtro' => $fecha,
-                'total_requerido' => (int) $totalRequerido,
-                'asignados_activos' => $asignadosActivos,
-                'asignados_fecha' => $asignadosFecha,
-                'grupos_count' => $gruposCount,
-                'grupos_fecha' => $gruposFecha,
+                'total_requerido' => (int) ($requeridos[$rq->id] ?? 0),
+                'asignados_activos' => (int) ($asignaciones[$rq->id]->total ?? 0),
+                'asignados_fecha' => (int) ($asignaciones[$rq->id]->fecha_total ?? 0),
+                'grupos_count' => (int) ($grupos[$rq->id]->total ?? 0),
+                'grupos_fecha' => (int) ($grupos[$rq->id]->fecha_total ?? 0),
                 'planes_count' => $rq->planes->count(),
                 'plan_vigente' => $rq->planes->firstWhere('estado', 'VIGENTE')?->only(['id', 'codigo', 'nombre', 'estado', 'fecha_inicio', 'fecha_fin']),
             ];

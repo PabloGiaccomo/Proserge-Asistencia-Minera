@@ -1,5 +1,56 @@
 # EPP: entregas y cambios con firma
 
+## Unidad minera de destino (2026-11-23)
+
+En Registrar entrega seleccionar **Unidad minera de destino**. Trabajador y
+destino son comunes a los articulos de la firma. No requiere Parada
+ni almacen. El destino se muestra antes de firmar, se conserva en el resumen
+firmado y la constancia, y cada entrega guarda su ID y nombre snapshot.
+Para destinos diferentes registrar lotes separados.
+El selector usa las minas operativas del catalogo. Una mina con entregas
+registradas puede inactivarse y seguir disponible como filtro del historial.
+El catalogo bloquea su eliminacion, incluida la eliminacion definitiva.
+Si se vuelve a un formulario ya preparado y solo se cambia el destino,
+reenviar actualiza la revision pendiente del mismo operador/trabajador e
+invalida su hash/version anteriores. Una entrega firmada nunca cambia de
+destino mediante un reintento. Las devoluciones pendientes anteriores al
+despliegue toleran exclusivamente las nuevas columnas nulas ausentes de su
+snapshot, manteniendo la validacion de saldos y caracteristicas.
+
+El filtro de Entregas consulta el destino anotado; no busca asignaciones RQ.
+Muestra unidades de las entregas seleccionadas, trabajadores distintos y saldo
+retornable actual de esa seleccion, sin depender de la pagina visible.
+Los filtros de fechas del listado conservan su criterio de movimiento
+(`devuelto_at` cuando existe; en otro caso `fecha_entrega`). Los contadores
+describen las entregas seleccionadas, no un balance historico al cierre del rango.
+Consumibles no suman saldos retornables. **Sin mina registrada** mantiene visibles
+los registros anteriores, sin atribuirles minas ni firmas nuevas.
+
+La fecha de entrega no inicia un conteo automatico de uso. **Uso acumulado del
+EPP** conserva los periodos operativos registrados entre todas las minas durante
+la vigencia de la misma entrega, sin duplicar dias solapados. Cambiar la mina
+del trabajador o filtrar el destino no resta dias ni reinicia la vida util.
+Sin periodos se muestra **Sin uso operativo registrado**. Esta etapa anota el
+destino de entrega; no certifica ubicacion actual ni agrega un flujo de traslados.
+
+Kardex permite Todas, una mina o Sin mina registrada, y Desde/Hasta inclusivos.
+Cambiar filtros vuelve a pagina 1. Pantalla y Excel usan las mismas minas y
+fechas; la UI inicia en el mes anterior completo. La consulta HTTP sin fechas
+conserva compatibilidad de historial completo. Las devoluciones conservan el
+destino de su entrega de origen; un reemplazo cierra en el destino anterior y
+abre la nueva entrega en el destino elegido. El agrupador no mezcla destinos.
+El kardex normaliza las fechas operativas para filtrarlas sin modificar la
+evidencia firmada. El Excel audita la consulta de movimientos incluidos.
+El Excel conserva SGC-FOR-59: destino/periodo en cabecera al seleccionar mina,
+y comentarios en las fechas con el destino de cada movimiento.
+
+Despliegue: backup MySQL y archivos privados, probar sobre copia realista,
+ejecutar la migracion aditiva
+`2026_11_23_000100_add_mine_destination_to_epp_entregas.php` y publicar codigo
+y `public/build` compilado. No hay backfill. El rollback conserva destino y
+snapshots para no perder trazabilidad. No desplegar el codigo contra el esquema
+anterior: las consultas nuevas necesitan las columnas de destino.
+
 ## Flujo habitual corregido (2026-10-09)
 
 El usuario confirmo conservar la operacion existente. En **Logistica > Entregas
@@ -7,12 +58,12 @@ y cambios de EPP > Registrar entrega**, usar el formulario habitual: trabajador,
 item, talla/color/atributos de **Identificacion de items**, cantidad y fecha.
 **Continuar a la firma** muestra el resumen; **Firmar y registrar** guarda la
 entrega y su evidencia. No exige almacen, conciliacion ni apertura de inventario.
-**Agregar otro EPP** incorpora el articulo a la lista pendiente y mantiene el
-mismo trabajador. Permite acumular y quitar articulos antes de continuar. No
-registra entregas ni solicita firmas al agregar. **Continuar a la firma**
-incluye todos los articulos agregados y el articulo actual, si esta seleccionado.
-En la revision se muestran nombre, cantidad, talla, color, atributos y
-observacion de cada articulo, antes del area de firma. Una sola aceptacion y
+En **Seleccionar EPP**, buscar por nombre o codigo y marcar varios articulos.
+Cada uno aparece debajo con nombre, cantidad, fecha de entrega y, cuando
+corresponda, talla, color y atributos. La fecha inicial es la del dia en Lima.
+**Otra linea** permite indicar otra fecha o caracteristica del mismo articulo.
+**Continuar a la firma** muestra las lineas seleccionadas con sus fechas.
+La constancia y el Kardex conservan la fecha de cada entrega. Una sola aceptacion y
 constancia cubre todo el grupo; cada entrega conserva su detalle vinculado a
 esa operacion. Si un articulo cambia o falla la confirmacion, no se registra
 ninguna entrega del grupo. Se admiten hasta 50 articulos por firma.
@@ -164,11 +215,11 @@ SGC-FOR-59 (compromisos a-e). Las nuevas entregas congelan el texto y su version
 `DELIVERY_SGC_FOR59_V1` dentro del resumen firmado. No se reescribe evidencia
 anterior. Las devoluciones conservan su declaracion de devolucion.
 
-En Entregas y cambios, el filtro Mina selecciona entregas cuyo intervalo de
-uso coincide con una asignacion RQ en esa mina; no usa la habilitacion activa
-como criterio operativo. Los periodos desplegados y dias de uso corresponden
-solo a la mina elegida. Sin filtro se conserva el calculo global. Los controles
-de permiso y alcance del usuario permanecen vigentes.
+En Entregas y cambios, el filtro Unidad minera de destino selecciona el
+destino anotado en la entrega, independientemente de RQ y de habilitacion.
+El uso acumulado conserva todos los dias registrados entre minas; el detalle
+de periodos muestra solo minas dentro del alcance del usuario. Filtrar el
+destino no reduce el acumulado global. Los controles de permiso permanecen vigentes.
 
 Los buscadores de Logistica aceptan palabras en cualquier orden, coincidencias
 parciales, mayusculas/minusculas, acentos y espacios adicionales; DNI sigue
@@ -193,6 +244,10 @@ La cobertura usa `es_requerido_cobertura` configurado en Identificacion, no seis
 El ensayo de despliegue debe realizarse exclusivamente en una copia aislada; las pruebas automatizadas usan `proserge_app_test`.
 
 ## Controles de cierre de revision
+
+- En **Registrar entrega**, el historial del trabajador muestra una fila por EPP autorizado, ordenada por la última fecha de entrega. Al expandir un equipo se consulta su estado, cantidad, vencimiento, uso y datos de cierre. El historial y los artículos pendientes de firma se presentan por separado.
+
+- Al registrar un movimiento, Logística y EPP muestran una sola confirmación flotante. Se puede cerrar manualmente o esperar seis segundos si no se está interactuando con ella. Los mensajes de error se muestran en el formulario.
 
 - Busqueda, ultimas entregas, listado, dashboard, kardex y descargas aplican el alcance vigente del usuario obtenido de MySQL. El kardex omite operaciones de almacenes ajenos sin bloquear las operaciones permitidas del mismo trabajador.
 - Correccion, anulacion y compensacion legacy requieren un `submission_uuid` estable del formulario. Repetir la misma solicitud devuelve la operacion existente; reutilizarlo con otro contenido se rechaza. Seleccionar solo las lineas a compensar: cero significa no seleccionada y los limites reflejan compensaciones anteriores.

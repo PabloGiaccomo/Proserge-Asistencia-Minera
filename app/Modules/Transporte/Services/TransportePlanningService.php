@@ -707,7 +707,7 @@ class TransportePlanningService
     private function listParadas(Usuario $usuario): Collection
     {
         $query = RQMina::query()
-            ->with(['mina:id,nombre', 'planes'])
+            ->with(['mina:id,nombre'])
             ->where(function ($q): void {
                 $q->whereHas('actividadGrupos.transportes')
                     ->orWhereHas('serviciosTransporte')
@@ -734,7 +734,7 @@ class TransportePlanningService
     private function requirements(RQMina $rqMina, ?RQMinaPlan $plan, string $fecha, string $turno): array
     {
         $query = RQMinaActividadTransporte::query()
-            ->with(['grupo:id,rq_mina_id,rq_mina_plan_id,nombre,area_operativa,modulo', 'actividad:id,grupo_id,sait,sector,area,ait_trabajo'])
+            ->with(['grupo:id,rq_mina_id,rq_mina_plan_id,nombre,area_operativa,modulo', 'actividad:id,grupo_id,sait,sector,area,ait_trabajo,ot_obligatorio'])
             ->whereHas('grupo', fn ($q) => $q->where('rq_mina_id', $rqMina->id));
 
         if ($plan) {
@@ -832,7 +832,7 @@ class TransportePlanningService
                 'plan:id,estado',
                 'conductor:id,nombre_completo,dni,numero_documento,puesto',
                 'alcances.grupoOperativo:id,nombre,area_operativa,modulo',
-                'alcances.actividad:id,sait,sector,area,ait_trabajo',
+                'alcances.actividad:id,sait,sector,area,ait_trabajo,ot_obligatorio',
                 'alcances.grupoManPower:id,servicio,area,paradero',
                 'pasajeros.personal:id,nombre_completo,dni,numero_documento,puesto',
                 'pasajeros.grupoTrabajoDetalle.grupoTrabajo:id,servicio,area,paradero',
@@ -911,7 +911,7 @@ class TransportePlanningService
                 'rq_mina_actividad_id' => $alcance->rq_mina_actividad_id,
                 'grupo_trabajo_id' => $alcance->grupo_trabajo_id,
                 'grupo_operativo' => $alcance->grupoOperativo?->nombre,
-                'actividad' => $alcance->actividad?->sait ?: $alcance->actividad?->ait_trabajo,
+                'actividad' => $alcance->actividad?->sait ?: ($alcance->actividad?->ot_obligatorio ?? $alcance->actividad?->ait_trabajo),
                 'grupo_man_power' => $alcance->grupoManPower?->servicio,
                 'sait_snapshot' => $alcance->sait_snapshot,
             ])->values()->all(),

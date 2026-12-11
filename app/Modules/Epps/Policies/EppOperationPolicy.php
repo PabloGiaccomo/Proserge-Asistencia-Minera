@@ -99,6 +99,8 @@ class EppOperationPolicy
         return $this->can($usuario, $action)
             && $operacion->personal !== null
             && ($operacion->isCatalogWorkflow() || ($operacion->almacen !== null && $this->scope->canAccessWarehouse($usuario, $operacion->almacen)))
-            && $this->scope->canAccessPersonal($usuario, $operacion->personal);
+            && (in_array($action, ['ver_operaciones', 'ver_evidencia', 'descargar_constancia'], true)
+                ? $this->scope->canReadOperation($usuario, $operacion)
+                : $this->scope->canAccessOperationDestinations($usuario, $operacion) && $this->scope->canAccessPersonal($usuario, $operacion->personal));
     }
 }

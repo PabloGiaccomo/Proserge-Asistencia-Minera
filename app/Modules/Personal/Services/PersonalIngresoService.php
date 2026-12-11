@@ -92,6 +92,7 @@ class PersonalIngresoService
         $search = PersonalNormalizer::normalizeKey((string) ($filters['search'] ?? ''));
         $todayStart = Carbon::today()->startOfDay();
         $todayEnd = Carbon::today()->endOfDay();
+        $hasDocumentNumber = Schema::hasColumn('personal', 'numero_documento');
 
         return PersonalIngreso::query()
             ->with(['archivos', 'personalExistente', 'personalCreado', 'revisadoPor.personal'])
@@ -113,7 +114,7 @@ class PersonalIngresoService
             ->orderByDesc('submitted_at')
             ->orderByDesc('created_at')
             ->get()
-            ->map(fn (PersonalIngreso $ingreso): PersonalIngreso => $this->refreshExistingPersonalRelation($ingreso))
+            ->map(fn (PersonalIngreso $ingreso): PersonalIngreso => $this->refreshExistingPersonalRelation($ingreso, loadHistory: false, hasDocumentNumber: $hasDocumentNumber))
             ->filter(function (PersonalIngreso $ingreso) use ($search): bool {
                 if ($search === '') {
                     return true;
@@ -634,14 +635,19 @@ class PersonalIngresoService
         });
     }
 
-    private function refreshExistingPersonalRelation(PersonalIngreso $ingreso): PersonalIngreso
+    private function refreshExistingPersonalRelation(PersonalIngreso $ingreso, bool $loadHistory = true, ?bool $hasDocumentNumber = null): PersonalIngreso
     {
         if ($ingreso->proposito === PersonalIngresoPurpose::ACTUALIZACION) {
             return $ingreso;
         }
 
         $data = is_array($ingreso->datos_json) ? $ingreso->datos_json : [];
-        $personal = $this->findPersonalByDocument($data['tipo_documento'] ?? $ingreso->tipo_documento, $data['numero_documento'] ?? $ingreso->numero_documento);
+        $personal = $this->findPersonalByDocument(
+            $data['tipo_documento'] ?? $ingreso->tipo_documento,
+            $data['numero_documento'] ?? $ingreso->numero_documento,
+            loadHistory: $loadHistory,
+            hasDocumentNumber: $hasDocumentNumber,
+        );
 
         if ($personal && (string) $ingreso->personal_existente_id !== (string) $personal->id) {
             $ingreso->forceFill(['personal_existente_id' => $personal->id])->save();
@@ -651,7 +657,7 @@ class PersonalIngresoService
         return $ingreso;
     }
 
-    private function findPersonalByDocument(string $type, string $number): ?Personal
+    private function findPersonalByDocument(string $type, string $number, bool $loadHistory = true, ?bool $hasDocumentNumber = null): ?Personal
     {
         $type = PersonalNormalizer::documentType($type, $number);
         $number = PersonalNormalizer::documentNumber($number);
@@ -661,14 +667,14 @@ class PersonalIngresoService
         }
 
         return Personal::query()
-            ->where(function ($query) use ($type, $number): void {
-                if (Schema::hasColumn('personal', 'numero_documento')) {
+            ->where(function ($query) use ($type, $number, $hasDocumentNumber): void {
+                if ($hasDocumentNumber ?? Schema::hasColumn('personal', 'numero_documento')) {
                     $query->where('numero_documento', $number);
                 }
 
                 $query->orWhere('dni', $type === 'DNI' ? PersonalNormalizer::dni($number) : $number);
             })
-            ->with(['fichaColaborador', 'contratosLaborales', 'contratoDatos'])
+            ->when($loadHistory, fn ($query) => $query->with(['fichaColaborador', 'contratosLaborales', 'contratoDatos']))
             ->first();
     }
 

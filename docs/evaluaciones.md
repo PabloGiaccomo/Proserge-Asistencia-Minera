@@ -45,6 +45,8 @@ No concede permisos nuevos ni cambia evaluaciones.
 ## Tipos y permisos
 
 - `evaluaciones.ver_desempeno`: consulta de evaluaciones diarias.
+- `evaluaciones.editar` abre la edición diaria y `evaluaciones.actualizar` guarda los cambios. `evaluaciones.eliminar` anula una evaluación diaria con motivo y la retira del historial y de los promedios. El historial permite buscar por nombre o documento y navegar por páginas.
+- ADMIN y SUPERADMIN pueden gestionar evaluaciones diarias de otros usuarios en todas las minas. Los roles delegados necesitan `ver_todas_evaluaciones` para actuar sobre evaluaciones ajenas y conservan su alcance. Las notas históricas importadas mantienen su flujo de revisión para editar. La auditoría conserva el actor y la fecha de la edición o anulación.
 - `evaluaciones.evaluar_desempeno`: registra evaluaciones diarias.
 - `evaluaciones.ver_supervisores`: consulta evaluaciones de supervisores.
 - `evaluaciones.evaluar_supervisores`: registra evaluaciones de supervisores.
@@ -162,6 +164,41 @@ El resultado se calcula sobre 20 puntos:
 
 ## Carga historica unica
 
+**Evaluación diaria.** En el historial, **Cargar historial diario** permite revisar
+un solo libro Control de Asistencia. Usa `EV DESEMPENO` y resuelve identidades con
+`PERSONAL` y las referencias exactas de la base. Las hojas de asistencia solo
+sirven para detectar cruces de identidad. Las fechas distintas y las referencias
+de asistencia ausentes se advierten cuando el DNI de la evaluación se puede
+verificar. Se conserva la fecha de la evaluación. Si un DNI de ocho dígitos aún no
+está en Personal y lo respalda un nombre sin contradicciones en el padrón
+`PERSONAL` del libro, la confirmación crea un solo registro histórico inactivo
+y pendiente de regularización. Las evaluaciones se asocian a ese registro para
+conservarlas si el trabajador reingresa. Las filas sin identidad comprobable
+quedan bloqueadas. La carga diaria no guarda asistencias y un archivo sin
+cambios no cierra la carga.
+
+La revisión y el CSV muestran el DNI y la fila de la asistencia cuando se puede
+localizar su referencia. El historial conserva la hora original, y vincula una
+mina solo cuando su ID, nombre o unidad minera coinciden de forma única.
+Una fuente existente con diferencias de nota, hora, mina, incidencia u
+observaciones se bloquea. Las coincidencias de trabajador, fecha y cinco notas
+entre fuentes distintas se advierten para revisión. El importador conserva
+esas filas en la propuesta hasta que el administrador corrija el Excel o
+confirme que corresponden a evaluaciones separadas. `Descargar filas bloqueadas`
+genera un Excel con hoja, fila, identificación de origen y motivo de los
+bloqueos. El administrador puede corregir esas filas o confirmar de forma
+explícita que la carga única excluya las filas bloqueadas. Los errores de
+estructura del archivo requieren corrección. La descarga queda disponible
+después de confirmar.
+
+La confirmación requiere `evaluaciones.administrar` y se cierra por separado con
+la clave `HISTORICAL_DAILY`. Se conserva la vista previa privada y su reporte, se
+revalidan fuentes e identidades y se recalculan los promedios de los trabajadores
+afectados en la transacción. El interruptor `EVALUACIONES_DAILY_HISTORICAL_IMPORT_ENABLED`
+permite deshabilitar el flujo diario sin cambiar el flujo de supervisores.
+
+**Supervisores.**
+
 La pantalla existente de Evaluaciones incluye `Cargar datos historicos` para
 usuarios con `evaluaciones.administrar`, mientras la carga este habilitada y no
 exista un lote confirmado. Las rutas de carga y reporte validan ese permiso en
@@ -262,7 +299,7 @@ conservan siempre su nota original sin recalculo.
 El enlace `Descargar reporte` permanece en Evaluaciones despues de confirmar,
 aunque el flag de carga se cierre. El CSV conserva la revision original y agrega
 estado actual, criterios pendientes, bitacora, nota actual y version de calculo.
-El reporte no habilita otra importacion ni permite saltar los bloqueantes.
+La carga de supervisores requiere resolver todos los bloqueos.
 
 Todos los criterios de evaluaciones nuevas son obligatorios: diaria 5 notas
 1..4, supervisor 26 notas 1..5, residente todos sus componentes. Las escalas y

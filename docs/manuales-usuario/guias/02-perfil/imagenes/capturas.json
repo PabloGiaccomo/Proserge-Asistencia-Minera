@@ -1,0 +1,156 @@
+[
+  {
+    "archivo": "G02-C01-tarjeta-de-usuario.png",
+    "escenario": "consulta",
+    "pantalla": "/inicio",
+    "viewport": {
+      "width": 1440,
+      "height": 1000
+    },
+    "fecha": "2026-11-30",
+    "descripcion": "Tarjeta de usuario en el menú lateral."
+  },
+  {
+    "archivo": "G02-C02-vista-general.png",
+    "escenario": "consulta",
+    "pantalla": "/perfil",
+    "viewport": {
+      "width": 1440,
+      "height": 1000
+    },
+    "fecha": "2026-11-30",
+    "descripcion": "Vista de Mi Perfil en computadora."
+  },
+  {
+    "archivo": "G02-C03-datos-y-permisos.png",
+    "escenario": "consulta",
+    "pantalla": "/perfil",
+    "viewport": {
+      "width": 1440,
+      "height": 1000
+    },
+    "fecha": "2026-11-30",
+    "descripcion": "Datos de la cuenta en Información Personal y Accesos y Permisos."
+  },
+  {
+    "archivo": "G02-C04-minas-y-habilitacion.png",
+    "escenario": "consulta",
+    "pantalla": "/perfil",
+    "viewport": {
+      "width": 1440,
+      "height": 1000
+    },
+    "fecha": "2026-11-30",
+    "descripcion": "Alcance de la cuenta separado de la habilitación del trabajador."
+  },
+  {
+    "archivo": "G02-C05-ver-perfil.png",
+    "escenario": "consulta",
+    "pantalla": "/perfil",
+    "viewport": {
+      "width": 1440,
+      "height": 1000
+    },
+    "fecha": "2026-11-30",
+    "descripcion": "Enlace Ver perfil y opción Cerrar sesión en el encabezado."
+  },
+  {
+    "archivo": "G02-C14-bandeja-vacia.png",
+    "escenario": "consulta",
+    "pantalla": "/perfil",
+    "viewport": {
+      "width": 1440,
+      "height": 1000
+    },
+    "fecha": "2026-11-30",
+    "descripcion": "Bandeja vacía con el botón Cerrar."
+  },
+  {
+    "archivo": "G02-C06-sin-registros.png",
+    "escenario": "vacio",
+    "pantalla": "/perfil",
+    "viewport": {
+      "width": 1440,
+      "height": 1000
+    },
+    "fecha": "2026-11-30",
+    "descripcion": "Cuenta con evaluación habilitada, sin registros visibles."
+  },
+  {
+    "archivo": "G02-C07-alcance-general.png",
+    "escenario": "general",
+    "pantalla": "/perfil",
+    "viewport": {
+      "width": 1440,
+      "height": 1000
+    },
+    "fecha": "2026-11-30",
+    "descripcion": "Cuenta con alcance general y evaluaciones no disponibles."
+  },
+  {
+    "archivo": "G02-C08-sin-puntaje.png",
+    "escenario": "sin-puntaje",
+    "pantalla": "/perfil",
+    "viewport": {
+      "width": 1440,
+      "height": 1000
+    },
+    "fecha": "2026-11-30",
+    "descripcion": "Resumen que registra fecha y cantidad, aunque carece de un puntaje válido."
+  },
+  {
+    "archivo": "G02-C09-sin-opcion.png",
+    "escenario": "sin-perfil",
+    "pantalla": "/inicio",
+    "viewport": {
+      "width": 1440,
+      "height": 1000
+    },
+    "fecha": "2026-11-30",
+    "descripcion": "Menú de usuario sin la opción Ver perfil."
+  },
+  {
+    "archivo": "G02-C10-acceso-denegado.png",
+    "escenario": "sin-perfil",
+    "pantalla": "/perfil",
+    "viewport": {
+      "width": 1440,
+      "height": 1000
+    },
+    "fecha": "2026-11-30",
+    "descripcion": "Mensaje cuando la cuenta carece del permiso de consulta."
+  },
+  {
+    "archivo": "G02-C11-menu-celular.png",
+    "escenario": "consulta",
+    "pantalla": "/inicio",
+    "viewport": {
+      "width": 390,
+      "height": 844
+    },
+    "fecha": "2026-11-30",
+    "descripcion": "Más abre el menú lateral con la tarjeta de usuario."
+  },
+  {
+    "archivo": "G02-C12-perfil-celular.png",
+    "escenario": "consulta",
+    "pantalla": "/perfil",
+    "viewport": {
+      "width": 390,
+      "height": 844
+    },
+    "fecha": "2026-11-30",
+    "descripcion": "Mi Perfil en celular y controles de navegación."
+  },
+  {
+    "archivo": "G02-C13-evaluaciones-celular.png",
+    "escenario": "consulta",
+    "pantalla": "/perfil",
+    "viewport": {
+      "width": 390,
+      "height": 844
+    },
+    "fecha": "2026-11-30",
+    "descripcion": "Evaluaciones diarias después de desplazar la pantalla."
+  }
+]

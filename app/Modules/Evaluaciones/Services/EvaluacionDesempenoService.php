@@ -14,9 +14,11 @@ use App\Models\Usuario;
 use App\Modules\Evaluaciones\Policies\EvaluacionesPolicy;
 use App\Modules\Evaluaciones\Support\ResidentEvaluationTemplate;
 use App\Support\Rbac\PermissionMatrix;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -33,11 +35,7 @@ class EvaluacionDesempenoService
             return null;
         }
 
-        $query = EvaluacionDesempeno::query();
-
-        if (! $this->policy->canViewOthers($usuario)) {
-            $query->where('evaluado_por_usuario_id', $usuario->id);
-        }
+        $query = $this->readableQuery($usuario);
 
         if (! empty($filters['destino_tipo'])) {
             $query->where('destino_tipo', strtoupper((string) $filters['destino_tipo']));
@@ -63,14 +61,57 @@ class EvaluacionDesempenoService
             $query->where('grupo_trabajo_id', $filters['grupo_trabajo_id']);
         }
 
-        $items = $query->orderByDesc('fecha')->get();
+        return $query->orderByDesc('fecha')->get();
+    }
 
-        return $items->filter(fn (EvaluacionDesempeno $e): bool => $this->canReadEvaluation($usuario, $e))->values();
+    public function summaryForWorker(Usuario $usuario, string $workerId): ?array
+    {
+        if (! $this->policy->canViewType($usuario, 'desempeno')) {
+            return null;
+        }
+
+        $row = $this->readableQuery($usuario)
+            ->where('trabajador_id', $workerId)
+            ->whereRaw('BINARY estado_revision = BINARY ?', ['VALIDA'])
+            ->selectRaw('COUNT(*) AS total, AVG(CASE WHEN total BETWEEN 0 AND 20 THEN total END) AS promedio, MAX(fecha) AS ultima')
+            ->toBase()->first();
+
+        return [
+            'total' => (int) $row->total,
+            'promedio' => $row->promedio === null ? 'Sin puntaje' : number_format((float) $row->promedio, 2, '.', ''),
+            'ultima' => $row->ultima === null ? null : Carbon::parse($row->ultima)->format('d/m/Y'),
+        ];
+    }
+
+    private function readableQuery(Usuario $usuario): Builder
+    {
+        $canViewOthers = $this->policy->canViewOthers($usuario);
+        $privileged = $this->policy->isPrivileged($usuario);
+
+        return EvaluacionDesempeno::query()->noAnuladas()
+            ->when(! $canViewOthers, fn (Builder $query) => $query->where('evaluado_por_usuario_id', $usuario->id))
+            ->where(function (Builder $query) use ($usuario, $canViewOthers, $privileged): void {
+                // A historical row without a mine has its own visibility rule.
+                if ($canViewOthers) {
+                    $query->where(fn (Builder $history) => $history->whereRaw('BINARY origen = BINARY ?', ['HISTORICA'])->whereNull('mina_id'));
+                }
+                $query->orWhere(function (Builder $current) use ($usuario, $privileged): void {
+                    $current->where(fn (Builder $notHistory) => $notHistory
+                        ->whereNull('origen')->orWhereRaw('BINARY origen <> BINARY ?', ['HISTORICA'])->orWhereNotNull('mina_id'));
+                    if (! $privileged) {
+                        $current->where(function (Builder $access) use ($usuario): void {
+                            $access->where(fn (Builder $own) => $own->whereRaw('BINARY origen = BINARY ?', ['DIRECTA'])->whereRaw('BINARY evaluado_por_usuario_id = BINARY ?', [$usuario->id]))
+                                ->orWhereNull('destino_tipo')->orWhereRaw('BINARY UPPER(destino_tipo) <> BINARY ?', ['MINA'])
+                                ->orWhereIn('destino_id', $usuario->scopesMina()->select('mina_id'));
+                        });
+                    }
+                });
+            });
     }
 
     public function find(Usuario $usuario, string $id): ?EvaluacionDesempeno
     {
-        $item = EvaluacionDesempeno::query()->find($id);
+        $item = EvaluacionDesempeno::query()->noAnuladas()->find($id);
 
         if (! $item) {
             return null;
@@ -339,8 +380,16 @@ class EvaluacionDesempenoService
             $actor = $usuario->fresh();
 
             if (! $actor || $actor->estado !== 'ACTIVO'
-                || ! PermissionMatrix::userCanDirectAny($actor, 'evaluaciones', ['editar', 'actualizar'])
-                || ! $this->policy->canAccessDestino($actor, $evaluation->destino_tipo, $evaluation->destino_id)) {
+                || ! PermissionMatrix::userCanDirectAny($actor, 'evaluaciones', ['editar', 'actualizar'])) {
+                return $this->forbidden();
+            }
+
+            $isImported = $evaluation->import_lote_id && $evaluation->origen === 'HISTORICA';
+            if ($isImported && $this->policy->isAdministrativeOverride($actor)) {
+                return $this->businessError('EVAL_HIST_READ_ONLY', 'Esta evaluacion conserva la nota historica. Su correccion requiere revision administrativa.');
+            }
+
+            if (! $this->canManageDaily($actor, $evaluation, 'editar') && ! $this->canManageDaily($actor, $evaluation, 'actualizar')) {
                 return $this->forbidden();
             }
 
@@ -352,10 +401,11 @@ class EvaluacionDesempenoService
                 || ($header && $header->grupo_trabajo_id !== $sourceHeader->grupo_trabajo_id)) {
                 return $this->businessError('EVAL_ATTENDANCE_NOT_FOUND', 'La asistencia cambio. Vuelve a consultar el registro.');
             }
-            if ($evaluation->import_lote_id && $evaluation->origen === 'HISTORICA') {
+            if ($isImported) {
                 return $this->businessError('EVAL_HIST_READ_ONLY', 'Esta evaluacion conserva la nota historica. Su correccion requiere revision administrativa.');
             }
 
+            $before = $evaluation->getAttributes();
             $evaluation->fill([
                 'desempeno_trabajo' => $payload['desempeno_trabajo'],
                 'orden_limpieza' => $payload['orden_limpieza'],
@@ -367,12 +417,57 @@ class EvaluacionDesempenoService
                 'tuvo_incidencia' => (bool) ($payload['tuvo_incidencia'] ?? false),
                 'descripcion_incidencia' => $payload['descripcion_incidencia'] ?? null,
             ]);
+            if ($evaluation->isDirty()) {
+                $changes = $evaluation->getDirty();
+                $this->recordDailyChange($evaluation, $actor, 'VALIDA', 'Edición de evaluación diaria', [
+                    'anterior' => array_intersect_key($before, $changes), 'nuevo' => $changes,
+                ]);
+            }
             $evaluation->save();
 
             $this->promedios->refreshForTrabajador($evaluation->trabajador_id);
 
             return ['ok' => true, 'item' => $evaluation->fresh()];
         }, 3);
+    }
+
+    public function canManageDaily(Usuario $actor, EvaluacionDesempeno $evaluation, string $action): bool
+    {
+        return $actor->estado === 'ACTIVO'
+            && PermissionMatrix::userCanDirect($actor, 'evaluaciones', $action)
+            && $this->policy->canViewType($actor, 'desempeno')
+            && ($this->policy->canViewOthers($actor) || (string) $evaluation->evaluado_por_usuario_id === (string) $actor->id)
+            && $this->canReadEvaluation($actor, $evaluation);
+    }
+
+    public function annulDaily(Usuario $usuario, EvaluacionDesempeno $item, string $reason): void
+    {
+        DB::transaction(function () use ($usuario, $item, $reason): void {
+            Personal::query()->whereKey($item->trabajador_id)->lockForUpdate()->firstOrFail();
+            $evaluation = EvaluacionDesempeno::query()->whereKey($item->id)->lockForUpdate()->firstOrFail();
+            $actor = $usuario->fresh();
+            abort_unless($actor && $this->canManageDaily($actor, $evaluation, 'eliminar'), 403);
+            abort_if($item->trabajador_id !== $evaluation->trabajador_id, 409);
+            if ($evaluation->estado_revision === EvaluacionDesempeno::ANULADA) {
+                return;
+            }
+
+            $this->recordDailyChange($evaluation, $actor, EvaluacionDesempeno::ANULADA, $reason);
+            $evaluation->save();
+            $this->promedios->refreshForTrabajador($evaluation->trabajador_id);
+        }, 3);
+    }
+
+    private function recordDailyChange(EvaluacionDesempeno $evaluation, Usuario $actor, string $state, string $reason, array $changes = []): void
+    {
+        $previous = $evaluation->estado_revision;
+        $evaluation->forceFill(['estado_revision' => $state, 'revision_asistencia' => (int) $evaluation->revision_asistencia + 1]);
+        DB::table('evaluacion_asistencia_revision_eventos')->insert([
+            'id' => (string) Str::uuid(), 'evaluacion_id' => $evaluation->id, 'revision' => $evaluation->revision_asistencia,
+            'actor_usuario_id' => $actor->id, 'estado_anterior' => $previous, 'estado_nuevo' => $state,
+            'motivo' => Crypt::encryptString($reason.($changes ? "\n".json_encode($changes, JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE) : '')),
+            'created_at' => now(),
+        ]);
     }
 
     public function createSupervisor(Usuario $usuario, array $payload): array

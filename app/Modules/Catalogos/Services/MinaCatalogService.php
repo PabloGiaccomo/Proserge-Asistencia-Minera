@@ -108,15 +108,16 @@ class MinaCatalogService
 
     public function delete(Mina $mina): void
     {
-        $blockers = $this->deleteBlockers($mina);
-
-        if (!empty($blockers)) {
-            throw ValidationException::withMessages([
-                'mina' => 'No se puede eliminar esta mina porque ya tiene movimientos asociados: ' . implode(', ', $blockers) . '. Puedes inactivarla para que ya no se use.',
-            ]);
-        }
-
         DB::transaction(function () use ($mina): void {
+            $mina = Mina::query()->lockForUpdate()->findOrFail($mina->id);
+            $blockers = $this->deleteBlockers($mina);
+
+            if (!empty($blockers)) {
+                throw ValidationException::withMessages([
+                    'mina' => 'No se puede eliminar esta mina porque ya tiene movimientos asociados: ' . implode(', ', $blockers) . '. Puedes inactivarla para que ya no se use.',
+                ]);
+            }
+
             if (Schema::hasTable('mina_paraderos')) {
                 MinaParadero::query()->where('mina_id', $mina->id)->delete();
             }
@@ -135,15 +136,16 @@ class MinaCatalogService
 
     public function forceDeleteAccidental(Mina $mina): array
     {
-        $blockers = $this->forceDeleteBlockers($mina);
-
-        if (!empty($blockers)) {
-            throw ValidationException::withMessages([
-                'mina' => 'No se puede eliminar definitivamente esta mina porque tiene movimientos operativos reales: ' . implode(', ', $blockers) . '. Primero revisa esos movimientos para no perder trazabilidad.',
-            ]);
-        }
-
         return DB::transaction(function () use ($mina): array {
+            $mina = Mina::query()->lockForUpdate()->findOrFail($mina->id);
+            $blockers = $this->forceDeleteBlockers($mina);
+
+            if (!empty($blockers)) {
+                throw ValidationException::withMessages([
+                    'mina' => 'No se puede eliminar definitivamente esta mina porque tiene movimientos operativos reales: ' . implode(', ', $blockers) . '. Primero revisa esos movimientos para no perder trazabilidad.',
+                ]);
+            }
+
             $mineId = (string) $mina->id;
             $summary = [
                 'asignaciones' => 0,
@@ -223,6 +225,7 @@ class MinaCatalogService
     {
         $id = (string) $mina->id;
         $checks = [
+            'Entregas de EPP' => fn (): bool => $this->hasEppDeliveries($id),
             'RQ Mina' => fn (): int => $this->countMineUsage('rq_mina', $id, includeDestination: true),
             'RQ Proserge' => fn (): int => $this->countMineUsage('rq_proserge', $id),
             'Personal habilitado/asignado' => fn (): int => $this->countMineUsage('personal_mina', $id),
@@ -246,6 +249,7 @@ class MinaCatalogService
     {
         $id = (string) $mina->id;
         $checks = [
+            'Entregas de EPP' => fn (): bool => $this->hasEppDeliveries($id),
             'RQ Mina' => fn (): int => $this->countMineUsage('rq_mina', $id, includeDestination: true),
             'RQ Proserge' => fn (): int => $this->countMineUsage('rq_proserge', $id),
             'Asistencias' => fn (): int => $this->countMineUsage('asistencia_encabezado', $id, includeDestination: true),
@@ -262,6 +266,12 @@ class MinaCatalogService
         }
 
         return $blockers;
+    }
+
+    private function hasEppDeliveries(string $mineId): bool
+    {
+        return Schema::hasColumn('epp_entregas', 'mina_destino_id')
+            && DB::table('epp_entregas')->where('mina_destino_id', $mineId)->exists();
     }
 
     private function countMineUsage(string $table, string $mineId, bool $includeDestination = false): int

@@ -78,6 +78,90 @@ y todos los casos fallidos en
 - Inventario sin consultar valores de password/token_hash; reportes identificables en disco privado, sin versionar.
 - Se audito el checkout existente porque contiene implementaciones sin commit que una nueva copia omitiria.
 
+## Autenticación de catálogos API (2026-12-11)
+
+Se confirmó que no hay aplicaciones ni integraciones que consuman los
+catálogos sin iniciar sesión. Las ocho rutas API de catálogos, incluidas
+las cinco lecturas de esta tabla, usan el middleware `auth.token`.
+
+| Método y ruta | Contrato de lectura con token válido |
+| --- | --- |
+| `GET /api/v1/catalogos/minas` | `MINAS_LIST_OK`; conserva los filtros `estado` y `search`. |
+| `GET /api/v1/catalogos/minas/{id}` | `MINA_SHOW_OK` con los paraderos; `404 MINA_NOT_FOUND` si la mina no está disponible en el catálogo. |
+| `GET /api/v1/catalogos/oficinas` | `OFICINAS_LIST_OK`; conserva el filtro `estado`. |
+| `GET /api/v1/catalogos/paraderos` | `PARADEROS_LIST_OK`; conserva los filtros `mina_id` y `estado`. |
+| `GET /api/v1/catalogos/talleres` | `TALLERES_LIST_OK`; conserva el filtro `estado`. |
+
+Usar `Authorization: Bearer <token>` de una cuenta activa. La falta de token
+devuelve `401 AUTH_TOKEN_REQUIRED` con `data: null`. El middleware existente
+rechaza tokens revocados, vencidos o de cuentas inactivas. Las lecturas
+devuelven catálogos compartidos entre cuentas autenticadas. El alcance
+operativo por mina se aplica en los flujos que consultan o cambian datos de
+operación. Las escrituras de minas conservan permisos de acción propios.
+
+El inventario actual de la API registra 103 rutas. `POST /api/v1/auth/login`
+y `GET /api/v1/health` son las dos rutas que se ejecutan sin token. Las
+regresiones de lectura sin token están en `EndpointAuthenticationTest` y
+las respuestas autenticadas, el detalle faltante y la revocación están en
+`RbacAccessAuditTest`. Este bloque verifica autenticación y continuidad de
+los catálogos. La cobertura por recurso del resto de la API sigue en su
+propia matriz de auditoría.
+
+## Comparación de roles con Spatie (2026-12-11)
+
+Spatie 6.25.0 está fijado en `composer.lock`. La migración
+`2026_12_11_000100_create_spatie_role_tables.php` crea tablas paralelas
+`spatie_*` y conserva los UUID de los roles y usuarios en sus relaciones.
+La copia usa el guard `proserge` y conserva los permisos normalizados por
+rol, las excepciones de administración y la unión de roles activos. La
+procedencia de los roles por área o cargo y el alcance operativo por mina
+siguen registrados en sus tablas de origen.
+
+Una vez instaladas las dependencias y aplicada la migración en QA, ejecutar:
+
+```bash
+php artisan roles:spatie-sync
+php artisan roles:spatie-sync --apply
+php artisan roles:spatie-sync
+```
+
+La primera ejecución compara en modo lectura. Reporta cantidades por tipo
+de diferencia y devuelve código 1 si las tablas faltan o la copia difiere.
+`--apply` reconstruye las concesiones y asignaciones de la copia dentro de
+una transacción. Elimina datos obsoletos y concesiones directas de la copia
+que no tienen equivalente en los roles actuales. La última ejecución debe
+quedar en cero diferencias. Un cambio de rol o permisos posterior requiere
+volver a comparar.
+
+La importación toma un bloqueo por base antes de leer el origen. Si otro
+proceso está importando, devuelve código 1. Después de confirmar la
+transacción, toma una nueva lectura para comprobar el resultado.
+
+Las operaciones de alta, cambio, baja y asignación de Seguridad actualizan la
+copia dentro de la misma transacción y con el mismo bloqueo de importación.
+Con `PROSERGE_SPATIE_AUTHORIZATION=true`, la sesión web y la API consultan la
+matriz proyectada por Spatie. Si una cuenta presenta diferencias por una
+escritura externa o una importación pendiente, se aplican sus permisos de
+origen. El alcance por mina sigue en la política del dominio.
+
+Antes de habilitar el indicador en un ambiente, aplicar las migraciones
+aditivas, ejecutar `roles:spatie-sync --apply` y confirmar una segunda
+comparación sin diferencias. Reconstruir la caché de configuración después
+de cambiar el indicador. La reversión consiste en fijarlo en `false` y volver
+a generar dicha caché. La verificación del indicador se realiza con una copia
+sintética y debe repetirse en el ambiente de validación del despliegue.
+
+En Usuarios, «Asignar roles en lote» requiere Ver y Asignar. La revisión dura
+15 minutos, pertenece a quien la preparó y muestra asignaciones nuevas,
+existentes y usuarios omitidos. La confirmación agrega roles activos sin
+cambiar el rol principal, el tipo de asignaciones existentes ni las minas
+permitidas. `usuario_roles_lotes` registra actor, fecha, motivo, selección y
+resultado. Repetir una confirmación vigente devuelve el resultado anterior.
+Los permisos de administración de usuarios o roles y los roles con acceso
+global a minas no se delegan como nuevos roles adicionales. Si cambian los
+permisos del rol o las asignaciones a confirmar, el usuario debe preparar una
+nueva vista previa.
+
 ## Inventario
 
 | Elemento | Cantidad |
@@ -125,7 +209,7 @@ ruta registrada; el inventario incluye rutas del framework.
 - 96 rutas autenticadas delegan autorizacion a controller/policy/service; no se clasifican automaticamente como vulnerables.
 - 24 rutas sin sesion/token incluyen health, login/logout, assets, fichas publicas, catalogos y archivos firmados.
 - GET/PUT `storage/{path}` validan firma en Laravel aunque no aparezca como middleware. Prueba con archivos sinteticos: lectura/escritura sin firma rechazada; no se accedio a documentos reales.
-- Queda por confirmar la legitimidad de cinco endpoints de lectura de catalogos API sin autenticacion; no se agrego auth indiscriminadamente.
+- La audiencia de los cinco endpoints de lectura de catálogos quedó resuelta en el bloque del 11 de diciembre de 2026.
 - La matriz de derechos operativos esperados por perfil sigue pendiente fuera de las dos decisiones resueltas abajo.
 
 ## Decisiones confirmadas

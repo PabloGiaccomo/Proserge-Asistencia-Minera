@@ -19,7 +19,7 @@ use Carbon\Carbon;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Crypt;
-use Illuminate\Support\Facades\Mail;
+use App\Modules\System\Services\SmtpSettings;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
@@ -1379,11 +1379,11 @@ class PersonalFichaService
     {
         $ficha->loadMissing(['personal', 'link']);
         $link = $ficha->link;
-        $mailer = (string) config('mail.default', 'log');
+        $smtp = app(SmtpSettings::class);
 
-        if (in_array($mailer, ['log', 'array'], true)) {
+        if (!$smtp->ready()) {
             throw ValidationException::withMessages([
-                'correo' => 'El servidor todavia no tiene configurado un mailer real para enviar correos. Configura SMTP en el .env.',
+                'correo' => 'El servidor no tiene un correo de salida activo. Revisa Correo SMTP en Administración.',
             ]);
         }
 
@@ -1414,7 +1414,7 @@ class PersonalFichaService
 
         $wasSent = $link->emailed_at !== null;
 
-        Mail::to($email)->send(new PersonalFichaLinkMail(
+        $smtp->mailer()->to($email)->send(new PersonalFichaLinkMail(
             $ficha->fresh(['personal', 'link']),
             $url,
             $wasSent,
@@ -1436,11 +1436,11 @@ class PersonalFichaService
     public function sendObservedFichaEmail(PersonalFicha $ficha): array
     {
         $ficha->loadMissing(['personal', 'link']);
-        $mailer = (string) config('mail.default', 'log');
+        $smtp = app(SmtpSettings::class);
 
-        if (in_array($mailer, ['log', 'array'], true)) {
+        if (!$smtp->ready()) {
             throw ValidationException::withMessages([
-                'correo' => 'El servidor todavia no tiene configurado un mailer real para enviar correos. Configura SMTP en el .env.',
+                'correo' => 'El servidor no tiene un correo de salida activo. Revisa Correo SMTP en Administración.',
             ]);
         }
 
@@ -1485,7 +1485,7 @@ class PersonalFichaService
                 . "Saludos,\nEquipo Proserge"
             ), false);
 
-        Mail::to($email)->send(new PersonalFichaLinkMail(
+        $smtp->mailer()->to($email)->send(new PersonalFichaLinkMail(
             $ficha,
             $url,
             true,

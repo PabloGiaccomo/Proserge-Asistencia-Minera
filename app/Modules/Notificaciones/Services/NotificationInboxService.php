@@ -69,6 +69,22 @@ class NotificationInboxService
             ->get();
     }
 
+    /** @return array{count: int, items: Collection} */
+    public function headerSnapshot(string $userId, int $limit = 8): array
+    {
+        // Reuse authorization only for this pair of queries, never across requests.
+        $query = $this->baseQuery($userId);
+
+        return [
+            'count' => (clone $query)->where('status', 'UNREAD')->count(),
+            'items' => (clone $query)
+                ->whereIn('status', ['UNREAD', 'READ', 'ACTIONED'])
+                ->orderByDesc('created_at')
+                ->limit($limit)
+                ->get(),
+        ];
+    }
+
     public function markAsRead(NotificationRecipient $recipient): NotificationRecipient
     {
         if ($recipient->status === 'UNREAD') {

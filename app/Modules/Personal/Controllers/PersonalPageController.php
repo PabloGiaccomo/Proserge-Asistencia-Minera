@@ -62,6 +62,13 @@ class PersonalPageController extends WebPageController
         $perPage = $this->resolvePerPage($request);
         [$trabajadores, $paginationMeta] = $this->resolveIndexRows($filters, $perPage);
 
+        if ($request->expectsJson()) {
+            return response()->json([
+                'html' => view('personal.partials.index-rows', compact('trabajadores'))->render(),
+                'pagination' => $paginationMeta,
+            ])->header('Cache-Control', 'no-store');
+        }
+
         $catalogs = $this->getLocationCatalogs();
 
         $view = view('personal.index', array_merge($catalogs, compact('trabajadores'), [
@@ -69,13 +76,6 @@ class PersonalPageController extends WebPageController
             'contractTypeOptions' => $this->contratoService->contractTypeOptions(),
             'paginationMeta' => $paginationMeta,
         ]));
-
-        if ($request->expectsJson()) {
-            return response()->json([
-                'html' => $view->fragment('personal-rows'),
-                'pagination' => $paginationMeta,
-            ])->header('Cache-Control', 'no-store');
-        }
 
         return $view;
     }
@@ -117,13 +117,32 @@ class PersonalPageController extends WebPageController
             ];
         }
 
-        $rows = PersonalIndexResource::collection($this->service->listForIndex($filters))->resolve();
-        $rows = $this->filterResolvedRows($rows, $filters);
-        $total = count($rows);
+        // Derived contract/wellbeing states must keep the Resource's rules. Visit
+        // bounded batches and retain only the requested page and last-page fallback.
+        $requestedPage = max(1, (int) ($filters['page'] ?? 1));
+        $requestedOffset = ($requestedPage - 1) * $perPage;
+        $total = 0;
+        $pageRows = [];
+        $lastPageRows = [];
+        foreach ($this->service->batchesForIndex($filters) as $batch) {
+            $rows = $this->filterResolvedRows(PersonalIndexResource::collection($batch)->resolve(), $filters);
+            foreach ($rows as $row) {
+                if ($total % $perPage === 0) {
+                    $lastPageRows = [];
+                }
+                $lastPageRows[] = $row;
+                if ($total >= $requestedOffset && $total < $requestedOffset + $perPage) {
+                    $pageRows[] = $row;
+                }
+                $total++;
+            }
+        }
         $lastPage = max(1, (int) ceil($total / $perPage));
-        $currentPage = min(max(1, (int) ($filters['page'] ?? 1)), $lastPage);
+        $currentPage = min($requestedPage, $lastPage);
         $offset = ($currentPage - 1) * $perPage;
-        $pageRows = array_slice($rows, $offset, $perPage);
+        if ($requestedPage > $lastPage) {
+            $pageRows = $lastPageRows;
+        }
 
         return [
             $pageRows,

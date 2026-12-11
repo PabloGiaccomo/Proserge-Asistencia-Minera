@@ -4,9 +4,12 @@ namespace App\Modules\Seguridad\Controllers;
 
 use App\Http\Controllers\Controller;
 use App\Models\Usuario;
+use App\Modules\Seguridad\Services\SpatieRoleProjection;
 use App\Shared\Support\ApiResponse;
 use App\Support\Rbac\PermissionMatrix;
+use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 
 class UsuarioController extends Controller
 {
@@ -78,16 +81,6 @@ class UsuarioController extends Controller
             );
         }
 
-        try {
-            $adminProtection->assertUserDeleteAllowed($usuario);
-        } catch (\Illuminate\Validation\ValidationException $e) {
-            return ApiResponse::error(
-                message: (string) collect($e->errors())->flatten()->first(),
-                code: 'USUARIOS_LAST_ADMIN_PROTECTED',
-                status: 422,
-            );
-        }
-
         $conflicts = $adminProtection->getTransactionalDependencies($usuario);
         if (!empty($conflicts)) {
             return ApiResponse::error(
@@ -97,7 +90,25 @@ class UsuarioController extends Controller
             );
         }
 
-        \Illuminate\Support\Facades\DB::transaction(function () use ($usuario): void {
+        app(SpatieRoleProjection::class)->mutate(function () use ($usuario, $actor, $adminProtection): void {
+            $locked = Usuario::query()->whereIn('id', [$actor->id, $usuario->id])->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+            $currentActor = $locked->get($actor->id);
+            if (! $currentActor || strtoupper($currentActor->estado ?? 'ACTIVO') !== 'ACTIVO'
+                || ! PermissionMatrix::userCanDirect($currentActor, 'usuarios', 'eliminar') || ! $adminProtection->isSuperAdminUser($currentActor)) {
+                throw new HttpResponseException(ApiResponse::error('La cuenta ya no puede eliminar usuarios.', 'USUARIOS_DELETE_FORBIDDEN', status: 403));
+            }
+            $usuario = $locked->get($usuario->id);
+            if (! $usuario) {
+                throw new HttpResponseException(ApiResponse::error('Usuario no encontrado.', 'USUARIO_NOT_FOUND', status: 404));
+            }
+            try {
+                $adminProtection->assertUserDeleteAllowed($usuario);
+            } catch (ValidationException $exception) {
+                throw new HttpResponseException(ApiResponse::error(
+                    message: (string) collect($exception->errors())->flatten()->first(), code: 'USUARIOS_LAST_ADMIN_PROTECTED', status: 422,
+                ));
+            }
+
             if (\Illuminate\Support\Facades\Schema::hasTable('usuario_roles')) {
                 \Illuminate\Support\Facades\DB::table('usuario_roles')->where('usuario_id', $usuario->id)->delete();
             }

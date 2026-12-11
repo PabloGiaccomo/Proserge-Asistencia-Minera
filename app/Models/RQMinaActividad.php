@@ -22,6 +22,7 @@ class RQMinaActividad extends Model
         'sector',
         'area',
         'ait_trabajo',
+        'ot_obligatorio',
         'detalle_trabajos_relevantes',
         'supervisor_campo_dia',
         'supervisor_campo_noche',

@@ -121,12 +121,20 @@ class HomeSummaryDashboardService
 
     private function wellbeing(array $filters): array
     {
-        $blocks = PersonalBloqueo::query()->visiblesEnRango($filters['fecha_desde'], $filters['fecha_hasta'])->get(['tipo', 'personal_id']);
-        $types = $blocks->groupBy('tipo')->map(fn ($items, $type) => ['label' => (new PersonalBloqueo(['tipo' => $type]))->tipoLabel(), 'value' => $items->count()])->values()->all();
+        $query = PersonalBloqueo::query()->visiblesEnRango($filters['fecha_desde'], $filters['fecha_hasta']);
+        $counts = (clone $query)->toBase()
+            ->selectRaw('BINARY tipo as tipo, COUNT(*) as total')
+            ->groupByRaw('BINARY tipo')
+            ->pluck('total', 'tipo');
+        $workers = (clone $query)->distinct()->count('personal_id');
+        $types = $counts->map(fn ($total, $type) => [
+            'label' => (new PersonalBloqueo(['tipo' => $type]))->tipoLabel(),
+            'value' => (int) $total,
+        ])->values()->all();
 
         return [
             'note' => 'Bloqueos activos y visibles para planificacion que coinciden con el periodo seleccionado.',
-            'metrics' => $this->metrics(['Bloqueos vigentes en el periodo' => $blocks->count(), 'Trabajadores no disponibles' => $blocks->pluck('personal_id')->unique()->count(), 'Vacaciones' => $blocks->where('tipo', 'vacaciones')->count(), 'Descansos medicos' => $blocks->where('tipo', 'descanso_medico')->count()]),
+            'metrics' => $this->metrics(['Bloqueos vigentes en el periodo' => (int) $counts->sum(), 'Trabajadores no disponibles' => $workers, 'Vacaciones' => (int) ($counts['vacaciones'] ?? 0), 'Descansos medicos' => (int) ($counts['descanso_medico'] ?? 0)]),
             'sections' => [['title' => 'Motivos de no disponibilidad', 'rows' => $types]],
         ];
     }

@@ -158,6 +158,17 @@ class EppAuthorizationTest extends TestCase
             ->assertViewHas('requirements', fn ($requirements): bool => $requirements->first()['stock'] === 2);
         $this->withSession(['auth_token' => 'test-token', 'user_id' => $user->id])
             ->getJson(route('epps.entregas.ultima', ['personal_id' => $hidden->id]))->assertForbidden();
+        $otherEpp = $service->storeCatalog(['nombre' => 'EPP FUERA DE ALCANCE '.Str::uuid()]);
+        foreach ([[$epp, today()->subDays(2), $mine], [$epp, today()->subDay(), $mine], [$epp, today()->addDay(), $otherMine], [$otherEpp, today(), $otherMine]] as [$item, $date, $destination]) {
+            EppEntrega::query()->create([
+                'id' => (string) Str::uuid(), 'personal_id' => $visible->id, 'epp_id' => $item->id,
+                'cantidad' => 1, 'fecha_entrega' => $date, 'estado' => 'ENTREGADO', 'mina_destino_id' => $destination->id,
+            ]);
+        }
+        $this->getJson(route('epps.entregas.ultima', ['personal_id' => $visible->id, 'list' => 1]))
+            ->assertOk()->assertJsonStructure(['items'])->assertJsonCount(1, 'items')->assertJsonPath('items.0.id', $epp->id)
+            ->assertJsonPath('items.0.fecha_entrega', today()->format('d/m/Y'));
+        $this->getJson(route('epps.entregas.ultima', ['personal_id' => $hidden->id, 'list' => 1]))->assertForbidden();
     }
 
     public function test_only_warehouses_in_scope_are_visible(): void

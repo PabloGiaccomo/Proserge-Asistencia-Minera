@@ -19,6 +19,9 @@
                 <p class="page-subtitle">Cada usuario debe estar vinculado a un trabajador real del módulo Personal.</p>
             </div>
             <div class="page-actions">
+                @if($canAssignRoles)
+                    <a href="{{ route('usuarios.asignar-roles.index') }}" class="btn btn-outline">Asignar roles en lote</a>
+                @endif
                 @if($canCreateUser)
                     <a href="{{ route('usuarios.create') }}" class="btn btn-primary">Nuevo Usuario</a>
                 @endif
@@ -61,7 +64,7 @@
     <div class="card">
         <div class="card-header">
             <span class="card-title">Listado de usuarios</span>
-            <span class="card-badge">{{ $usuarios->count() }} registros</span>
+            <span class="card-badge">{{ $usuarios->total() }} registros</span>
         </div>
         <div class="card-body">
             @if($usuarios->isEmpty())
@@ -153,6 +156,17 @@
                         </tbody>
                     </table>
                 </div>
+            @endif
+            @if($usuarios->hasPages())
+                <nav aria-label="Paginación de usuarios" style="display:flex; flex-wrap:wrap; align-items:center; gap:12px; margin-top:16px;">
+                    @if($usuarios->previousPageUrl())
+                        <a class="btn btn-outline" href="{{ $usuarios->previousPageUrl() }}" rel="prev">Anterior</a>
+                    @endif
+                    <span>Página {{ $usuarios->currentPage() }} de {{ $usuarios->lastPage() }} · {{ $usuarios->total() }} registros</span>
+                    @if($usuarios->nextPageUrl())
+                        <a class="btn btn-outline" href="{{ $usuarios->nextPageUrl() }}" rel="next">Siguiente</a>
+                    @endif
+                </nav>
             @endif
         </div>
     </div>

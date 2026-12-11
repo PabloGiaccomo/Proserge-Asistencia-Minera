@@ -201,8 +201,8 @@ function initRQMinaPlanEditor(root) {
         return '<select class="rq-plan-select ' + extraClass + '" name="' + name + '"' + (readOnly ? ' disabled' : '') + '>' + optionHtml + '</select>';
     }
 
-    function textarea(name, value, placeholder = '', fieldKey = '') {
-        return '<textarea class="rq-plan-textarea" name="' + name + '" placeholder="' + escapeHtml(placeholder) + '"' + optionAttr(fieldKey) + (readOnly ? ' disabled' : '') + '>' + escapeHtml(value) + '</textarea>';
+    function textarea(name, value, placeholder = '', fieldKey = '', attributes = '') {
+        return '<textarea class="rq-plan-textarea" name="' + name + '" placeholder="' + escapeHtml(placeholder) + '"' + optionAttr(fieldKey) + attributes + (readOnly ? ' disabled' : '') + '>' + escapeHtml(value) + '</textarea>';
     }
 
     function transportField(label, content, span = 3, hint = '') {
@@ -212,6 +212,8 @@ function initRQMinaPlanEditor(root) {
     function activityTemplate(groupIndex, activityIndex, activity) {
         const key = activity.client_key || activity.id || (Date.now() + '-' + groupIndex + '-' + activityIndex);
         const prefix = 'plan_operativo[' + groupIndex + '][actividades][' + activityIndex + ']';
+        const workType = activity.tipo_trabajo === 'OT' || (!activity.tipo_trabajo && activity.ot_obligatorio) ? 'OT' : 'AIT';
+        const isOt = workType === 'OT';
         const activityCollapsed = collapsedActivities.has(String(key));
         const schedule = scheduleDays(activity.turnos || []);
         const scheduleRows = schedule.days.map((day, turnIndex) => {
@@ -236,7 +238,18 @@ function initRQMinaPlanEditor(root) {
                 '<div class="rq-plan-field"><label>SAIT / Punto</label>' + input(prefix + '[sait]', activity.sait || '', 'Ej. SAIT 01', '', 'rq_mina.plan.sait') + '</div>' +
                 '<div class="rq-plan-field"><label>Sector</label>' + input(prefix + '[sector]', activity.sector || '', 'Sector', '', 'rq_mina.plan.sector') + '</div>' +
                 '<div class="rq-plan-field"><label>Área de la actividad</label>' + input(prefix + '[area]', activity.area || '', 'Área de la actividad', '', 'rq_mina.plan.actividad_area') + '</div>' +
-                '<div class="rq-plan-field"><label>AIT trabajo</label>' + textarea(prefix + '[ait_trabajo]', activity.ait_trabajo || '', 'Puede contener mas de un AIT', 'rq_mina.plan.ait_trabajo') + '</div>' +
+                '<div class="rq-plan-field rq-plan-work">' +
+                    '<div><label>Tipo de trabajo' + selectInput(prefix + '[tipo_trabajo]', workType, [
+                        { value: 'AIT', label: 'AIT trabajo' },
+                        { value: 'OT', label: 'OT obligatorio' },
+                    ], 'rq-plan-work-type') + '</label></div>' +
+                    '<div data-work-type="AIT"' + (isOt ? ' hidden' : '') + '><label>AIT trabajo' +
+                        textarea(prefix + '[ait_trabajo]', activity.ait_trabajo ?? '', 'Puede contener más de un AIT', 'rq_mina.plan.ait_trabajo', isOt && !readOnly ? ' disabled' : '') +
+                    '</label></div>' +
+                    '<div data-work-type="OT"' + (isOt ? '' : ' hidden') + '><label>OT obligatorio' +
+                        textarea(prefix + '[ot_obligatorio]', activity.ot_obligatorio ?? '', 'Número o referencia de OT', '', isOt ? ' required' : (readOnly ? '' : ' disabled')) +
+                    '</label></div>' +
+                '</div>' +
                 '<div class="rq-plan-activity-actions">' +
                     (readOnly ? '' : '<button type="button" class="rq-plan-btn danger" data-remove-activity>Quitar actividad</button>') +
                     '<button type="button" class="rq-plan-btn rq-plan-activity-toggle' + (activityCollapsed ? ' is-collapsed' : '') + '" data-toggle-activity aria-expanded="' + (activityCollapsed ? 'false' : 'true') + '" title="' + (activityCollapsed ? 'Mostrar detalle de actividad' : 'Ocultar detalle de actividad') + '" aria-label="' + (activityCollapsed ? 'Mostrar detalle de actividad' : 'Ocultar detalle de actividad') + '">' +
@@ -462,13 +475,16 @@ function initRQMinaPlanEditor(root) {
             };
 
             groupEl.querySelectorAll('.rq-plan-activity').forEach((activityEl) => {
+                const workType = fieldValue(activityEl, '[tipo_trabajo]') || 'AIT';
                 const activity = {
                     id: fieldValue(activityEl, '[id]'),
                     client_key: fieldValue(activityEl, '[client_key]'),
                     sait: fieldValue(activityEl, '[sait]'),
                     sector: fieldValue(activityEl, '[sector]'),
                     area: fieldValue(activityEl, '[area]'),
-                    ait_trabajo: fieldValue(activityEl, '[ait_trabajo]'),
+                    tipo_trabajo: workType,
+                    ait_trabajo: workType === 'AIT' ? fieldValue(activityEl, '[ait_trabajo]') : '',
+                    ot_obligatorio: workType === 'OT' ? fieldValue(activityEl, '[ot_obligatorio]') : '',
                     detalle_trabajos_relevantes: fieldValue(activityEl, '[detalle_trabajos_relevantes]'),
                     supervisor_campo_dia: fieldValue(activityEl, '[supervisor_campo_dia]'),
                     supervisor_campo_noche: fieldValue(activityEl, '[supervisor_campo_noche]'),
@@ -507,7 +523,6 @@ function initRQMinaPlanEditor(root) {
     }
 
     root.addEventListener('click', function(event) {
-        syncFromDom();
         const toggleTarget = event.target.closest('[data-toggle-plan-body]');
         if (toggleTarget && root.contains(toggleTarget)) {
             isCollapsed = !isCollapsed;
@@ -546,6 +561,7 @@ function initRQMinaPlanEditor(root) {
 
         if (event.target.matches('[data-add-plan-group]')) {
             if (readOnly) return;
+            syncFromDom();
             plan.push({ area_operativa: '', modulo: '', nombre: 'Grupo ' + (plan.length + 1), observaciones: '', actividades: [{}], transportes: [{}] });
             isCollapsed = false;
             collapsedGroups.clear();
@@ -554,17 +570,20 @@ function initRQMinaPlanEditor(root) {
         }
         if (event.target.matches('[data-remove-group]') && groupIndex >= 0) {
             if (readOnly) return;
+            syncFromDom();
             plan.splice(groupIndex, 1);
             render();
         }
         if (event.target.matches('[data-add-activity]') && groupIndex >= 0) {
             if (readOnly) return;
+            syncFromDom();
             plan[groupIndex].actividades = plan[groupIndex].actividades || [];
             plan[groupIndex].actividades.push({});
             render();
         }
         if (event.target.matches('[data-remove-activity]') && groupIndex >= 0) {
             if (readOnly) return;
+            syncFromDom();
             const activityEl = event.target.closest('.rq-plan-activity');
             plan[groupIndex].actividades.splice(Number(activityEl.dataset.activityIndex), 1);
             collapsedActivities.delete(activityCollapseKey(activityEl));
@@ -572,6 +591,7 @@ function initRQMinaPlanEditor(root) {
         }
         if (event.target.matches('[data-add-transport]') && groupIndex >= 0) {
             if (readOnly) return;
+            syncFromDom();
             plan[groupIndex].transportes = plan[groupIndex].transportes || [];
             plan[groupIndex].transportes.push({});
             render();
@@ -587,12 +607,23 @@ function initRQMinaPlanEditor(root) {
                 return;
             }
 
+            syncFromDom();
             plan[groupIndex].transportes.splice(rowIndex, 1);
             render();
         }
     });
 
     root.addEventListener('change', function(event) {
+        if (event.target.matches('.rq-plan-work-type')) {
+            event.target.closest('.rq-plan-work').querySelectorAll('[data-work-type]').forEach((field) => {
+                const active = field.dataset.workType === event.target.value;
+                field.hidden = !active;
+                const reference = field.querySelector('textarea');
+                reference.disabled = !active;
+                reference.required = active && field.dataset.workType === 'OT';
+            });
+            return;
+        }
         const saitCheck = event.target.closest('.rq-plan-sait-check');
         if (saitCheck) {
             const chip = saitCheck.closest('.rq-plan-sait-chip');

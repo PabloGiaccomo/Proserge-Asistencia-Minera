@@ -1,12 +1,12 @@
 <!DOCTYPE html>
+@php
+    $companyTheme = app(\App\Modules\System\Services\CompanyAppearance::class)->current();
+@endphp
 <html lang="es">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Login - Proserge</title>
-    <link rel="icon" href="{{ asset('favicon.ico') }}?v=2" sizes="any">
-    <link rel="icon" type="image/png" href="{{ asset('img/LogoProserge.png') }}?v=2">
-    <link rel="apple-touch-icon" href="{{ asset('img/LogoProserge.png') }}?v=2">
+    <title>Inicio de sesión - {{ $companyTheme['nombre'] }}</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -199,20 +199,25 @@
             font-size: 12px;
         }
     </style>
+    @include('partials.appearance-head', ['theme' => $companyTheme])
 </head>
 <body>
     <div class="login-container">
         <div class="login-card">
             <div class="login-header">
                 <div class="login-logo">
+                    @if($companyTheme['logo_hash'])
+                        <img class="appearance-logo" src="{{ route('appearance.logo', $companyTheme['logo_hash']) }}" alt="">
+                    @else
                     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                         <path d="M3 21h18"/>
                         <path d="M5 21V7l8-4v18"/>
                         <path d="M19 21V11l-6-4"/>
                     </svg>
+                    @endif
                 </div>
-                <h1 class="login-title">Proserge</h1>
-                <p class="login-subtitle">Sistema de Gestion Operativa</p>
+                <h1 class="login-title">{{ $companyTheme['nombre'] }}</h1>
+                <p class="login-subtitle">{{ $companyTheme['subtitulo'] }}</p>
             </div>
             
             @if(session('error'))
@@ -265,7 +270,7 @@
             </form>
 
             <p class="footer-text">
-                Proserge v1.0.0
+                @include('partials.appearance-toggle')
             </p>
         </div>
     </div>

@@ -3,6 +3,7 @@
 namespace App\Support\Rbac;
 
 use App\Models\Usuario;
+use App\Modules\Seguridad\Services\SpatieAuthorization;
 
 class PermissionMatrix
 {
@@ -22,6 +23,7 @@ class PermissionMatrix
             'ver_residentes',
             'evaluar_residentes',
             'habilitar_evaluacion_residentes',
+            'eliminar',
         ],
     ];
 
@@ -185,7 +187,16 @@ class PermissionMatrix
             return self::normalize(session('user.permissions', []));
         }
 
-        return self::normalizeForRoles($roles);
+        return self::forUserRoles($usuario, $roles);
+    }
+
+    public static function forUserRoles(Usuario $usuario, array $roles): array
+    {
+        $legacy = self::normalizeForRoles($roles);
+
+        return config('permission.proserge_authorization')
+            ? app(SpatieAuthorization::class)->resolve($usuario, $legacy)
+            : $legacy;
     }
 
     public static function allows(mixed $rawPermissions, string $module, string $action = 'ver'): bool

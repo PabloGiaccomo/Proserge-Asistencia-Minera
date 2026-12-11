@@ -218,8 +218,9 @@ class NotificacionPageController extends Controller
 
         $limit = max(1, min(20, (int) $request->integer('limit', 10)));
 
-        $notifications = $this->inbox->latestForHeader($userId, $limit);
-        $count = $this->inbox->unreadCount($userId);
+        $snapshot = $this->inbox->headerSnapshot($userId, $limit);
+        $notifications = $snapshot['items'];
+        $count = $snapshot['count'];
         $user = $request->user();
         $canUpdate = $user instanceof Usuario && $this->policy->canUse($user, 'actualizar');
 

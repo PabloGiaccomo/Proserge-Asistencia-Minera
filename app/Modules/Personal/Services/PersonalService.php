@@ -102,9 +102,28 @@ class PersonalService
         return $query->paginate($perPage, ['personal.*'], 'page', $page);
     }
 
+    /** @return \Generator<int, \Illuminate\Database\Eloquent\Collection> */
+    public function batchesForIndex(array $filters): \Generator
+    {
+        // Select ordered identifiers once. Do not repeat broad search/counts for
+        // each batch or retain workers' full histories for the entire result set.
+        $ids = $this->buildFilteredQuery($filters)->select('personal.id')->pluck('personal.id')->all();
+        if ($ids === []) {
+            return;
+        }
+        $query = Personal::query()->select('personal.*')->with(['minas:minas.id,minas.nombre']);
+        $this->applyEagerForIndex($query);
+        foreach (array_chunk($ids, 200) as $batchIds) {
+            $workers = (clone $query)->whereIn('personal.id', $batchIds)->get()->keyBy('id');
+            $positions = array_flip($batchIds);
+            yield $workers->sortBy(fn ($worker): int => $positions[$worker->id])->values();
+        }
+    }
+
     private function applyEagerForIndex(Builder $query): void
     {
-        if (Schema::hasTable('personal_puestos') && Schema::hasColumn('personal', 'puesto_id')) {
+        $personalColumns = array_flip(Schema::getColumnListing('personal'));
+        if (Schema::hasTable('personal_puestos') && isset($personalColumns['puesto_id'])) {
             $query->with('puestoCatalogo:id,nombre,funciones');
         }
 
@@ -130,11 +149,11 @@ class PersonalService
             $query->with('contratoDatos:id,personal_id,downloaded_at,signed_at,fecha_firma,signed_contract_original_name,signed_contract_path,sueldo_num,sueldo_hora_paradas');
         }
 
-        if (Schema::hasColumn('personal', 'cesado_by_usuario_id')) {
+        if (isset($personalColumns['cesado_by_usuario_id'])) {
             $query->with('cesadoPor.personal:id,nombre_completo');
         }
 
-        if (Schema::hasColumn('personal', 'lista_negra_by_usuario_id')) {
+        if (isset($personalColumns['lista_negra_by_usuario_id'])) {
             $query->with('listaNegraPor.personal:id,nombre_completo');
         }
 
@@ -275,7 +294,7 @@ class PersonalService
 
         $sortDirection = strtolower((string) ($filters['order'] ?? 'asc')) === 'desc' ? 'desc' : 'asc';
 
-        return $query->orderBy($sortColumn, $sortDirection)->orderBy('personal.nombre_completo');
+        return $query->orderBy($sortColumn, $sortDirection)->orderBy('personal.nombre_completo')->orderBy('personal.id');
     }
 
     public function find(string $id): ?Personal
@@ -810,7 +829,7 @@ class PersonalService
 
     public function deleteCompletely(Personal $personal): void
     {
-        DB::transaction(function () use ($personal): void {
+        app(\App\Modules\Seguridad\Services\SpatieRoleProjection::class)->mutate(function () use ($personal): void {
             $personal = Personal::query()->lockForUpdate()->findOrFail($personal->id);
             $blockers = $this->deletionBlockers($personal);
             if ($blockers !== []) {
@@ -820,17 +839,18 @@ class PersonalService
             }
 
             $personal->loadMissing(['fichas.archivos', 'fichas.familiares', 'fichas.link', 'bloqueos', 'relacionesMina']);
+            $paths = [];
 
             foreach ($personal->fichas as $ficha) {
                 foreach ($ficha->archivos as $archivo) {
-                    if ($archivo->path && Storage::disk('local')->exists($archivo->path)) {
-                        Storage::disk('local')->delete($archivo->path);
+                    if ($archivo->path) {
+                        $paths[] = $archivo->path;
                     }
                     $archivo->delete();
                 }
 
-                if ($ficha->huella_path && Storage::disk('local')->exists($ficha->huella_path)) {
-                    Storage::disk('local')->delete($ficha->huella_path);
+                if ($ficha->huella_path) {
+                    $paths[] = $ficha->huella_path;
                 }
 
                 PersonalFichaFamiliar::query()->where('personal_ficha_id', $ficha->id)->delete();
@@ -840,9 +860,12 @@ class PersonalService
 
             $usuarios = Usuario::query()
                 ->where('personal_id', $personal->id)
-                ->get();
+                ->lockForUpdate()->with(['rol', 'rolesAdicionales'])->get();
 
             foreach ($usuarios as $usuario) {
+                if (array_intersect(\App\Support\Rbac\PermissionMatrix::activeRoleNames($usuario), ['ADMIN', 'SUPERADMIN']) !== []) {
+                    throw ValidationException::withMessages(['personal' => 'Gestiona la cuenta administrativa vinculada desde Seguridad antes de eliminar la ficha.']);
+                }
                 if (Schema::hasTable('usuario_roles')) {
                     DB::table('usuario_roles')->where('usuario_id', $usuario->id)->delete();
                 }
@@ -864,6 +887,10 @@ class PersonalService
             PersonalBloqueo::query()->where('personal_id', $personal->id)->delete();
             PersonalMina::query()->where('personal_id', $personal->id)->delete();
             $personal->delete();
+
+            if ($paths !== []) {
+                DB::afterCommit(fn () => Storage::disk('local')->delete(array_values(array_unique($paths))));
+            }
         });
     }
 
@@ -966,6 +993,7 @@ class PersonalService
             return;
         }
 
+        $personalColumns = array_flip(Schema::getColumnListing('personal'));
         $searchableColumns = collect([
             'nombre_completo',
             'dni',
@@ -978,7 +1006,7 @@ class PersonalService
             'telefono_1',
             'telefono_2',
         ])
-            ->filter(fn (string $column): bool => Schema::hasColumn('personal', $column))
+            ->filter(fn (string $column): bool => isset($personalColumns[$column]))
             ->values();
 
         $tokens = collect(preg_split('/\s+/u', mb_strtolower(trim($search))) ?: [])
@@ -998,20 +1026,23 @@ class PersonalService
             $query->where(function (Builder $sub) use ($variants, $searchableColumns): void {
                 foreach ($variants as $variant) {
                     $needle = '%' . $variant . '%';
+                    $mineIds = Mina::query()
+                        ->whereRaw("LOWER(COALESCE(nombre, '')) LIKE ?", [$needle])
+                        ->orWhereRaw("LOWER(COALESCE(unidad_minera, '')) LIKE ?", [$needle])
+                        ->pluck('id')->all();
 
                     foreach ($searchableColumns as $column) {
                         $sub->orWhereRaw("LOWER(COALESCE(personal.{$column}, '')) LIKE ?", [$needle]);
                     }
 
-                    $sub->orWhereExists(function ($q) use ($needle): void {
+                    if ($mineIds === []) {
+                        continue;
+                    }
+                    $sub->orWhereExists(function ($q) use ($mineIds): void {
                         $q->selectRaw('1')
                             ->from('personal_mina as pm')
-                            ->join('minas as m', 'm.id', '=', 'pm.mina_id')
                             ->whereColumn('pm.personal_id', 'personal.id')
-                            ->where(function ($mineMatch) use ($needle): void {
-                                $mineMatch->whereRaw("LOWER(COALESCE(m.nombre, '')) LIKE ?", [$needle])
-                                    ->orWhereRaw("LOWER(COALESCE(m.unidad_minera, '')) LIKE ?", [$needle]);
-                            });
+                            ->whereIn('pm.mina_id', $mineIds);
                     });
                 }
             });

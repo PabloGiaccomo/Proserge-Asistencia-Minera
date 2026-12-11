@@ -3,6 +3,7 @@
 namespace App\Modules\Epps\Services;
 
 use App\Models\EppEntrega;
+use App\Models\Mina;
 use App\Models\Personal;
 use App\Models\Usuario;
 use App\Modules\Epps\Support\EppKardexRowGrouper;
@@ -22,66 +23,49 @@ class EppKardexExcelService
 {
     public function __construct(private readonly EppScopeService $scope) {}
 
-    public function download(Personal $worker, Usuario $actor, string $from, string $to): StreamedResponse
+    public function download(Personal $worker, Usuario $actor, string $from, string $to, ?string $minaId = null): StreamedResponse
     {
-        $book = $this->workbook($worker, $actor, $from, $to);
+        $book = $this->workbook($worker, $actor, $from, $to, $minaId);
         $writer = new Xlsx($book);
 
-        return response()->streamDownload(fn () => $writer->save('php://output'), 'SGC-FOR-59_'.Str::slug($worker->nombre_completo, '_').'_'.$from.'_'.$to.'.xlsx', ['Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Cache-Control' => 'private, no-store']);
+        return response()->streamDownload(fn () => $writer->save('php://output'), 'SGC-FOR-59_'.Str::slug($worker->nombre_completo, '_').'_'.$from.'_'.$to.($minaId ? '_'.Str::slug($minaId === 'sin_mina' ? 'sin mina registrada' : (string) Mina::query()->findOrFail($minaId)->nombre, '_') : '').'.xlsx', ['Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Cache-Control' => 'private, no-store']);
     }
 
-    public function workbook(Personal $worker, Usuario $actor, string $from, string $to): Spreadsheet
+    public function workbook(Personal $worker, Usuario $actor, string $from, string $to, ?string $minaId = null): Spreadsheet
     {
         $actor = Usuario::query()->findOrFail($actor->id);
         abort_unless($actor->estado === 'ACTIVO' && PermissionMatrix::userCanDirect($actor, 'epps', 'ver_evidencia') && PermissionMatrix::userCanDirect($actor, 'epps', 'descargar_constancia'), 403);
-        $this->scope->assertPersonalAccess($actor, $worker);
         abort_unless(preg_match('/^\d{4}-\d{2}-\d{2}$/', $from) && preg_match('/^\d{4}-\d{2}-\d{2}$/', $to) && $from <= $to, 422);
-        $events = app(EppKardexMovementService::class)->events($worker, $actor, $from, $to, true);
-        // Administrative corrections remain in the evidence history, not this delivery form.
-        $events = array_values(array_filter($events, fn ($event) => in_array($event['code'], ['N', 'C', 'I', 'P', 'D'], true)));
+        $events = app(EppKardexMovementService::class)->events($worker, $actor, $from, $to, true, $minaId);
         $book = IOFactory::load(resource_path('epp-templates/SGC-FOR-59.xlsx'));
-        $columns = [];
-        $free = [];
-        foreach ($book->getAllSheets() as $side => $sheet) {
-            $header = $side === 0 ? 12 : 5;
-            for ($col = 3; $col <= 30; $col++) {
-                $label = (string) $sheet->getCell([$col, $header])->getValue();
-                if (trim($label) !== '') {
-                    $columns[] = ['side' => $side, 'col' => $col, 'label' => $label];
-                } else {
-                    $free[] = ['side' => $side, 'col' => $col];
-                }
-            }
-        }
+        $columns = EppKardexTemplateColumns::definitions($book);
+        $templateLabels = collect($columns)->mapWithKeys(fn ($column) => [
+            $column['side'].':'.$column['col'] => $column['label'],
+        ]);
+        $events = EppKardexTemplateColumns::identifyEvents($events, $columns);
+        $items = app(EppService::class)->orderedKardexItems($events);
         $positions = [];
-        foreach (collect($events)->pluck('name')->unique() as $name) {
-            $match = EppKardexTemplateColumns::match($name, $columns);
-            if ($match === null) {
-                if (! $free) {
-                    // Additional pages retain the template rather than dropping unknown items.
-                    $sheet = clone $book->getSheet(1);
-                    $sheet->setTitle('Adicional '.($book->getSheetCount() - 1));
-                    $book->addSheet($sheet);
-                    for ($col = 3; $col <= 30; $col++) {
-                        $sheet->getCell([$col, 5])->setValue(null);
-                        $free[] = ['side' => $book->getSheetCount() - 1, 'col' => $col];
-                    }
-                }
-                $match = array_shift($free);
-                $header = $match['side'] === 0 ? 12 : 5;
-                $this->text($book->getSheet($match['side']), [$match['col'], $header], $name);
+        $labels = [];
+        foreach ($items as $index => $item) {
+            $side = intdiv($index, 28);
+            $col = 3 + $index % 28;
+            if ($side >= $book->getSheetCount()) {
+                $sheet = clone $book->getSheet(1);
+                $sheet->setTitle('Adicional '.($side - 1));
+                $book->addSheet($sheet);
             }
-            $positions[$name] = $match;
+            $positions[$item['key']] = ['side' => $side, 'col' => $col];
+            $labels[$side][$col] = $templateLabels[$item['key']] ?? $item['label'];
         }
-        // Resolve real template columns first: aliases must not overwrite one cell.
         $rows = collect(EppKardexRowGrouper::group(array_map(fn ($event) => $event + [
-            'column_key' => $positions[$event['name']]['side'].':'.$positions[$event['name']]['col'],
+            'column_key' => $event['epp_id'],
         ], $events)));
         foreach ($book->getAllSheets() as $side => $sheet) {
             $header = $side === 0 ? 12 : 5;
-            $used = collect($positions)->where('side', $side)->pluck('col')->all();
             for ($col = 3; $col <= 30; $col++) {
-                if (! in_array($col, $used, true)) {
+                if (isset($labels[$side][$col])) {
+                    $this->text($sheet, [$col, $header], $labels[$side][$col]);
+                } else {
                     $sheet->getCell([$col, $header])->setValue(null);
                 }
             }
@@ -100,6 +84,13 @@ class EppKardexExcelService
                 $sheet->setCellValue('A'.$row, $row - $start + 1);
             }
             if ($side === 0) {
+                if ($minaId) {
+                    $destinationName = $minaId === 'sin_mina' ? 'Sin mina registrada' : Mina::query()->findOrFail($minaId)->nombre;
+                    $this->text($sheet, 'C7', 'Destino: '.$destinationName.' | '.$from.' al '.$to);
+                    $sheet->mergeCells('C7:AE7');
+                    $sheet->getRowDimension(7)->setRowHeight(30);
+                    $sheet->getStyle('C7:AE7')->getAlignment()->setWrapText(true);
+                }
                 $parts = preg_split('/\s+/', trim($worker->nombre_completo));
                 $this->text($sheet, 'C5', implode(' ', array_slice($parts, 0, 2)));
                 $this->text($sheet, 'U5', implode(' ', array_slice($parts, 2)));
@@ -126,11 +117,12 @@ class EppKardexExcelService
             foreach ($rows as $index => $packed) {
                 $date = $packed['date'];
                 $row = $start + $index;
+                $sheet->getComment('B'.$row)->getText()->createTextRun(collect($packed['cells'])->pluck('description')->unique()->implode("\n"));
                 $sheet->setCellValue('B'.$row, Date::stringToExcel($date));
                 $sheet->getStyle('B'.$row)->getNumberFormat()->setFormatCode('dd/mm/yyyy');
                 $sheet->getStyle('B'.$row)->getFont()->getColor()->setARGB('FF000000');
                 foreach ($packed['cells'] as $event) {
-                    $position = $positions[$event['name']];
+                    $position = $positions[$event['epp_id']];
                     if ($position['side'] !== $side) {
                         continue;
                     }

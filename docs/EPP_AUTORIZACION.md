@@ -1,5 +1,29 @@
 # Autorizacion de operaciones EPP
 
+## Unidad minera de destino (2026-11-23)
+
+Registrar entrega requiere seleccionar una mina activa dentro del alcance del
+operador, ademas de conservar el acceso al trabajador. No exige Parada ni
+habilitacion aprobada. El servidor revalida el destino al preparar y al confirmar.
+La mina del almacen conserva su significado de origen; no reemplaza el destino.
+
+En Logistica, la consulta de entregas y Kardex se autoriza por la mina de
+destino registrada en el movimiento, aun cuando el trabajador no tenga una
+asignacion activa en Habilitacion minera. La busqueda de trabajadores del
+Kardex permite seleccionar a quien tenga una entrega visible. Verificar una
+firma o descargar una constancia requiere el permiso correspondiente y acceso
+a todos los destinos del documento. El registro, el cierre y los saldos por
+devolver mantienen sus reglas de autorizacion operativa.
+Las minas inactivas siguen disponibles para consultar historial autorizado.
+Los historicos sin destino conservan el alcance previo del trabajador; no se
+les atribuye automaticamente su mina actual. Una evidencia que incluye origen
+y destino requiere acceso a ambos. Si el documento agrupa un movimiento sin
+destino, esa evidencia tambien requiere el alcance previo del trabajador.
+El kardex conserva cada movimiento dentro del alcance del usuario aunque su
+lote incluya otra mina; en ese caso omite la firma y los identificadores de
+la aceptacion compartida. El total de uso conserva los dias entre minas,
+pero el detalle de periodos solo muestra las minas autorizadas.
+
 Las operaciones por lote usan permisos directos del modulo `epps`, separados
 de la visibilidad de las pestanas de Logistica. El modulo EPP aparece en el
 editor de permisos; el menu operativo sigue dentro de Logistica.

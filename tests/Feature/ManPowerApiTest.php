@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Usuario;
+use App\Modules\ManPower\Services\ManPowerParadasService;
 use App\Modules\ManPower\Services\ManPowerPlanningService;
 use App\Support\Rbac\PermissionCatalog;
 use Carbon\CarbonImmutable;
@@ -88,6 +89,100 @@ class ManPowerApiTest extends TestCase
         $response->assertOk()
             ->assertJsonPath('code', 'MANPOWER_PARADAS_LIST_OK')
             ->assertJsonFragment(['rq_mina_id' => $rqMinaId]);
+    }
+
+    public function test_listar_paradas_no_agrega_consultas_por_cada_parada(): void
+    {
+        [$mine] = $this->crearParadaAtendida();
+        $actor = $this->crearUsuario($this->rolPlannerId);
+        $this->asignarScope($actor, $mine);
+        $user = Usuario::with(['rol', 'rolesAdicionales'])->findOrFail($actor);
+        $service = app(ManPowerParadasService::class);
+
+        $measure = function () use ($service, $user, $mine): array {
+            DB::flushQueryLog();
+            DB::enableQueryLog();
+            try {
+                $rows = $service->listParadas($user, ['mina_id' => $mine, 'fecha' => '2026-06-01']);
+
+                return [$rows->count(), count(DB::getQueryLog())];
+            } finally {
+                DB::disableQueryLog();
+                DB::flushQueryLog();
+            }
+        };
+
+        [$oneRow, $oneQueries] = $measure();
+        for ($i = 0; $i < 9; $i++) {
+            $this->crearParadaAtendida(minaId: $mine);
+        }
+        [$tenRows, $tenQueries] = $measure();
+
+        $this->assertSame(1, $oneRow);
+        $this->assertSame(10, $tenRows);
+        $this->assertSame(7, $oneQueries);
+        $this->assertSame($oneQueries, $tenQueries, "Consultas para 1 parada: $oneQueries; para 10: $tenQueries");
+        for ($i = 0; $i < 90; $i++) {
+            $this->crearParadaAtendida(minaId: $mine);
+        }
+        [$hundredRows, $hundredQueries] = $measure();
+        $this->assertSame(100, $hundredRows);
+        $this->assertSame($oneQueries, $hundredQueries);
+    }
+
+    public function test_contadores_de_paradas_conservan_fechas_estados_y_totales(): void
+    {
+        [$mine, $rq, $proserge, $supervisor, $worker] = $this->crearParadaAtendida(true, true);
+        [$hiddenMine, $hiddenRq] = $this->crearParadaAtendida();
+        $actor = $this->crearUsuario($this->rolPlannerId);
+        $this->asignarScope($actor, $mine);
+        $user = Usuario::with(['rol', 'rolesAdicionales'])->findOrFail($actor);
+        $service = app(ManPowerParadasService::class);
+        DB::table('rq_proserge_detalle')->where('personal_id', $worker)->update([
+            'fecha_inicio' => '2026-06-01', 'fecha_fin' => '2026-06-05',
+        ]);
+        $retired = (array) DB::table('rq_proserge_detalle')->where('personal_id', $worker)->first();
+        $retired['id'] = (string) Str::uuid();
+        $retired['estado'] = 'RETIRADO';
+        DB::table('rq_proserge_detalle')->insert($retired);
+        DB::table('rq_mina_detalle')->where('rq_mina_id', $rq)->update([
+            'cantidad' => 2, 'cantidad_backup' => 3, 'cantidad_total' => 0,
+        ]);
+        $detail = (array) DB::table('rq_mina_detalle')->where('rq_mina_id', $rq)->first();
+        $detail['id'] = (string) Str::uuid();
+        $detail['cantidad_total'] = 7;
+        DB::table('rq_mina_detalle')->insert($detail);
+        $this->crearGrupo($rq, $proserge, $supervisor, $actor);
+        $next = $this->crearGrupo($rq, $proserge, $supervisor, $actor);
+        DB::table('grupo_trabajo')->where('id', $next)->update(['fecha' => '2026-06-02']);
+        $cancelled = $this->crearGrupo($rq, $proserge, $supervisor, $actor);
+        DB::table('grupo_trabajo')->where('id', $cancelled)->update(['estado' => 'CANCELADO']);
+        [, $otherRq] = $this->crearParadaAtendida(minaId: $mine);
+
+        foreach (['' => [2, 2], '2026-06-01' => [2, 1], '2026-06-03' => [2, 0], '2026-06-04' => [1, 0]] as $date => $expected) {
+            $rows = $service->listParadas($user, $date === '' ? [] : ['fecha' => $date]);
+            $this->assertFalse($rows->contains('rq_mina_id', $hiddenRq));
+            $row = $rows->firstWhere('rq_mina_id', $rq);
+            $this->assertNotNull($row);
+            $this->assertSame(12, $row['total_requerido']);
+            $this->assertSame(2, $row['asignados_activos']);
+            $this->assertSame(2, $row['grupos_count']);
+            $this->assertSame($expected[0], $row['asignados_fecha']);
+            $this->assertSame($expected[1], $row['grupos_fecha']);
+            $other = $rows->firstWhere('rq_mina_id', $otherRq);
+            if (in_array($date, ['', '2026-06-01', '2026-06-03'], true)) {
+                $this->assertNotNull($other);
+                $this->assertSame(2, $other['total_requerido']);
+                $this->assertSame(1, $other['asignados_activos']);
+                $this->assertSame(1, $other['asignados_fecha']);
+                $this->assertSame(0, $other['grupos_count']);
+                $this->assertSame(0, $other['grupos_fecha']);
+            } else {
+                $this->assertNull($other);
+            }
+        }
+        $this->assertCount(0, $service->listParadas($user, ['mina_id' => $hiddenMine]));
+        $this->assertCount(0, $service->listParadas($user, ['fecha' => '2026-06-06']));
     }
 
     public function test_filtra_paradas_por_unidad_minera_dentro_del_scope(): void

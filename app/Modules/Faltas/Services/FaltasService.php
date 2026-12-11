@@ -7,6 +7,7 @@ use App\Models\Usuario;
 use App\Modules\Faltas\Policies\FaltaPolicy;
 use App\Support\Rbac\PermissionMatrix;
 use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
@@ -24,17 +25,46 @@ class FaltasService
             return null;
         }
 
-        return $this->scopedRows($usuario, $filters);
+        return $this->scopedQuery($usuario, $filters)->get();
     }
 
     public function listForDashboard(Usuario $usuario, array $filters): Collection
     {
         abort_unless(PermissionMatrix::userCanDirect($usuario, 'faltas', 'dashboards'), 403);
 
-        return $this->scopedRows($usuario, $filters);
+        return $this->scopedQuery($usuario, $filters)->get();
     }
 
-    private function scopedRows(Usuario $usuario, array $filters): Collection
+    public function pageDataForUser(Usuario $usuario, array $filters, bool $dashboardOnly = false): array
+    {
+        if ($dashboardOnly) {
+            abort_unless(PermissionMatrix::userCanDirect($usuario, 'faltas', 'dashboards'), 403);
+        } else {
+            abort_unless($this->policy->manage($usuario), 403);
+        }
+
+        $query = $this->scopedQuery($usuario, $filters);
+        $dashboard = $this->dashboardFromQuery($query);
+        $total = $dashboard['summary']['total'];
+        $perPage = max(1, (int) ($filters['per_page'] ?? 10));
+        $lastPage = max(1, (int) ceil($total / $perPage));
+        $page = min(max(1, (int) ($filters['page'] ?? 1)), $lastPage);
+
+        return [
+            'data' => $total === 0 ? collect() : (clone $query)->forPage($page, $perPage)->get(),
+            'dashboard' => $dashboard,
+            'pagination' => [
+                'page' => $page,
+                'per_page' => $perPage,
+                'total' => $total,
+                'last_page' => $lastPage,
+                'from' => $total === 0 ? 0 : (($page - 1) * $perPage) + 1,
+                'to' => min($page * $perPage, $total),
+            ],
+        ];
+    }
+
+    private function scopedQuery(Usuario $usuario, array $filters): Builder
     {
 
         $query = Falta::query()
@@ -109,7 +139,64 @@ class FaltasService
             });
         }
 
-        return $query->orderByDesc('faltas.fecha')->get();
+        return $query->orderByDesc('faltas.fecha')->orderByDesc('faltas.id');
+    }
+
+    private function dashboardFromQuery(Builder $query): array
+    {
+        // Keep PHP grouping and stable tie ordering, reading only the summary columns.
+        // PDO may buffer these primitives; full Falta models are loaded only for the page.
+        $rows = (clone $query)->select([
+            'faltas.fecha', 'faltas.estado', 'faltas.trabajador_id', 'faltas.destino_tipo',
+            DB::raw('p.nombre_completo as trabajador_nombre'),
+            DB::raw('COALESCE(p.numero_documento, p.dni) as trabajador_documento'),
+            DB::raw('COALESCE(m.nombre, t.nombre, o.nombre) as destino_nombre'),
+        ])->toBase()->cursor();
+        $summary = ['total' => 0, 'active' => 0, 'corrected' => 0, 'annulled' => 0, 'workers' => 0];
+        $states = [];
+        $days = [];
+        $workers = [];
+        $destinations = [];
+
+        foreach ($rows as $row) {
+            $state = strtoupper((string) $row->estado);
+            $stateGroup = strtoupper((string) ($row->estado ?: 'ACTIVA'));
+            $summary['total']++;
+            $summary['corrected'] += (int) ($state === 'CORREGIDA');
+            $summary['annulled'] += (int) ($state === 'ANULADA');
+            $states[$stateGroup] = ($states[$stateGroup] ?? 0) + 1;
+            $date = Carbon::parse($row->fecha)->toDateString();
+            $days[$date] ??= ['date' => $date, 'label' => Carbon::parse($date)->format('d/m'), 'total' => 0, 'active' => 0];
+            $days[$date]['total']++;
+            if ($state !== 'ACTIVA') {
+                continue;
+            }
+
+            $summary['active']++;
+            $days[$date]['active']++;
+            $workers[$row->trabajador_id] ??= [
+                'id' => $row->trabajador_id,
+                'name' => $row->trabajador_nombre ?: 'Trabajador sin nombre',
+                'document' => $row->trabajador_documento,
+                'total' => 0,
+            ];
+            $workers[$row->trabajador_id]['total']++;
+            $name = $row->destino_nombre ?: ($row->destino_tipo ?: 'Sin destino');
+            $destinations[$name] ??= ['name' => (string) $name, 'total' => 0];
+            $destinations[$name]['total']++;
+        }
+
+        $summary['workers'] = collect($workers)->filter(fn (array $worker): bool => (bool) $worker['id'])->count();
+        ksort($days);
+
+        return [
+            'summary' => $summary,
+            'by_state' => collect($states)->map(fn (int $total, string $state): array => ['state' => $state, 'total' => $total])
+                ->sortByDesc('total')->values()->all(),
+            'trend' => array_values($days),
+            'top_workers' => collect($workers)->sortByDesc('total')->take(8)->values()->all(),
+            'by_destination' => collect($destinations)->sortByDesc('total')->values()->all(),
+        ];
     }
 
     public function findForUser(Usuario $usuario, string $id): ?Falta

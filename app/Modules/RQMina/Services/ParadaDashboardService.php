@@ -217,7 +217,7 @@ class ParadaDashboardService
         }
 
         $query = ParadaEjecucionResumen::query()
-            ->with(['grupoOperativo:id,nombre,area_operativa,modulo', 'actividad:id,sait,area,ait_trabajo'])
+            ->with(['grupoOperativo:id,nombre,area_operativa,modulo', 'actividad:id,sait,area,ait_trabajo,ot_obligatorio'])
             ->where('rq_mina_id', (string) $rqMina->id);
 
         if ($plan) {
@@ -260,7 +260,7 @@ class ParadaDashboardService
                 'fecha' => $row->fecha?->toDateString(),
                 'turno' => (string) $row->turno,
                 'grupo' => (string) ($row->grupoOperativo?->nombre ?? 'Grupo'),
-                'actividad' => (string) ($row->actividad?->sait ?: $row->actividad?->ait_trabajo ?: ($row->actividad_key === '__GRUPO__' ? 'Resumen grupo' : $row->actividad_key)),
+                'actividad' => (string) ($row->actividad?->sait ?: ($row->actividad?->ot_obligatorio ?? $row->actividad?->ait_trabajo) ?: ($row->actividad_key === '__GRUPO__' ? 'Resumen grupo' : $row->actividad_key)),
                 'planificado' => (int) $row->planificado,
                 'programado' => (int) $row->programado,
                 'presentes' => (int) $row->presentes,

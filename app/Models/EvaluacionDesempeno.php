@@ -7,6 +7,13 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class EvaluacionDesempeno extends Model
 {
+    public const ANULADA = 'ANULADA';
+
+    public function scopeNoAnuladas(\Illuminate\Database\Eloquent\Builder $query): \Illuminate\Database\Eloquent\Builder
+    {
+        return $query->where('evaluacion_desempeno.estado_revision', '<>', self::ANULADA);
+    }
+
     public function scopeIncluidasEnPromedio(\Illuminate\Database\Eloquent\Builder $query): \Illuminate\Database\Eloquent\Builder
     {
         return $query->where('evaluacion_desempeno.estado_revision', 'VALIDA');

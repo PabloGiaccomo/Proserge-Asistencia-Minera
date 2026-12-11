@@ -1,0 +1,346 @@
+[
+  {
+    "id": "G01-C01-vista-general",
+    "boxes": [
+      {
+        "h": 40.109375,
+        "n": 1,
+        "selector": ".welcome-title",
+        "w": 641.8125,
+        "x": 356,
+        "y": 136
+      },
+      {
+        "h": 43.1875,
+        "n": 2,
+        "selector": ".welcome-date",
+        "w": 167.1875,
+        "x": 1021.8125,
+        "y": 147.65625
+      },
+      {
+        "h": 25.59375,
+        "n": 3,
+        "selector": ".home-dashboard-panel .card-title",
+        "w": 185.8125,
+        "x": 345,
+        "y": 283.5
+      },
+      {
+        "h": 40,
+        "n": 4,
+        "selector": "#menuToggle",
+        "w": 40,
+        "x": 312,
+        "y": 11.5
+      },
+      {
+        "h": 46.390625,
+        "n": 5,
+        "selector": ".sidebar-nav a",
+        "w": 252,
+        "x": 12,
+        "y": 251.875
+      }
+    ],
+    "height": 720,
+    "preferredCrop": null,
+    "width": 1280
+  },
+  {
+    "id": "G01-C02-tarjetas",
+    "boxes": [
+      {
+        "h": 25.59375,
+        "n": 1,
+        "selector": ".home-dashboard-card .home-dashboard-title",
+        "w": 67.59375,
+        "x": 368,
+        "y": 372.09375
+      },
+      {
+        "h": 27.59375,
+        "n": 2,
+        "selector": ".home-dashboard-card .home-dashboard-tag",
+        "w": 75.46875,
+        "x": 528.1875,
+        "y": 371.09375
+      },
+      {
+        "h": 42,
+        "n": 3,
+        "selector": ".home-dashboard-card .home-dashboard-text",
+        "w": 235.65625,
+        "x": 368,
+        "y": 408.6875
+      },
+      {
+        "h": 14,
+        "n": 4,
+        "selector": ".home-dashboard-card .home-dashboard-note",
+        "w": 226.59375,
+        "x": 368,
+        "y": 465.703125
+      }
+    ],
+    "height": 720,
+    "preferredCrop": [
+      330,
+      290,
+      910,
+      320
+    ],
+    "width": 1280
+  },
+  {
+    "id": "G01-C03-navegacion-y-rol",
+    "boxes": [
+      {
+        "h": 205.375,
+        "n": 1,
+        "selector": ".home-info-grid .info-card:first-child",
+        "w": 442.5,
+        "x": 320,
+        "y": 343.078125
+      },
+      {
+        "h": 38.390625,
+        "n": 2,
+        "selector": ".role-badge",
+        "w": 257.515625,
+        "x": 874.984375,
+        "y": 431.46875
+      }
+    ],
+    "height": 720,
+    "preferredCrop": null,
+    "width": 1280
+  },
+  {
+    "id": "G01-C04-elegir-modulo",
+    "boxes": [
+      {
+        "h": 46.390625,
+        "n": 1,
+        "selector": "a[href$=\"/catalogos\"]",
+        "w": 252,
+        "x": 12,
+        "y": 549.953125
+      }
+    ],
+    "height": 720,
+    "preferredCrop": null,
+    "width": 1280
+  },
+  {
+    "id": "G01-C05-modulo-abierto",
+    "boxes": [
+      {
+        "h": 36.390625,
+        "n": 1,
+        "selector": ".page-title",
+        "w": 206.234375,
+        "x": 320,
+        "y": 104
+      }
+    ],
+    "height": 720,
+    "preferredCrop": [
+      320,
+      60,
+      940,
+      500
+    ],
+    "width": 1280
+  },
+  {
+    "id": "G01-C06-opciones-usuario",
+    "boxes": [
+      {
+        "h": 36,
+        "n": 1,
+        "selector": "#headerUserMenuToggle",
+        "w": 36,
+        "x": 1197,
+        "y": 13.5
+      },
+      {
+        "h": 38.796875,
+        "n": 2,
+        "selector": "#headerUserMenuDropdown a",
+        "w": 162,
+        "x": 1062,
+        "y": 66.5
+      },
+      {
+        "h": 38.796875,
+        "n": 3,
+        "selector": "#headerUserMenuDropdown button",
+        "w": 162,
+        "x": 1062,
+        "y": 105.296875
+      }
+    ],
+    "height": 720,
+    "preferredCrop": [
+      950,
+      0,
+      330,
+      220
+    ],
+    "width": 1280
+  },
+  {
+    "id": "G01-C07-campana-vacia",
+    "boxes": [
+      {
+        "h": 38.796875,
+        "n": 1,
+        "selector": "#headerNotifClose",
+        "w": 413.00006103515625,
+        "x": 859.0529174804688,
+        "y": 673.203125
+      }
+    ],
+    "height": 720,
+    "preferredCrop": [
+      840,
+      0,
+      440,
+      720
+    ],
+    "width": 1280
+  },
+  {
+    "id": "G01-C08-sin-tarjetas",
+    "boxes": [
+      {
+        "h": 82.78125,
+        "n": 1,
+        "selector": ".home-dashboard-panel .card-body > div",
+        "w": 855,
+        "x": 345,
+        "y": 354.09375
+      },
+      {
+        "h": 38.390625,
+        "n": 2,
+        "selector": ".role-badge",
+        "w": 218.125,
+        "x": 894.6875,
+        "y": 566.265625
+      },
+      {
+        "h": 46.390625,
+        "n": 3,
+        "selector": ".sidebar-nav a[href$=\"/personal\"]",
+        "w": 252,
+        "x": 12,
+        "y": 358.265625
+      }
+    ],
+    "height": 720,
+    "preferredCrop": null,
+    "width": 1280
+  },
+  {
+    "id": "G01-C09-tarjeta-sin-acceso",
+    "boxes": [
+      {
+        "h": 146,
+        "n": 1,
+        "selector": ".home-dashboard-card",
+        "w": 855,
+        "x": 345,
+        "y": 354.09375
+      },
+      {
+        "h": 146.390625,
+        "n": 2,
+        "selector": ".sidebar-nav",
+        "w": 280,
+        "x": 0,
+        "y": 191
+      },
+      {
+        "h": 38.390625,
+        "n": 3,
+        "selector": ".role-badge",
+        "w": 192.46875,
+        "x": 907.515625,
+        "y": 629.484375
+      }
+    ],
+    "height": 720,
+    "preferredCrop": null,
+    "width": 1280
+  },
+  {
+    "id": "G01-C10-acceso-denegado",
+    "boxes": [],
+    "height": 720,
+    "preferredCrop": [
+      250,
+      240,
+      780,
+      230
+    ],
+    "width": 1280
+  },
+  {
+    "id": "G01-C11-inicio-celular",
+    "boxes": [
+      {
+        "h": 40,
+        "n": 1,
+        "selector": "#menuToggle",
+        "w": 40,
+        "x": 16,
+        "y": 7.5
+      },
+      {
+        "h": 58,
+        "n": 2,
+        "selector": "#menuToggleBtn",
+        "w": 75,
+        "x": 300,
+        "y": 783.5
+      },
+      {
+        "h": 58,
+        "n": 3,
+        "selector": ".mobile-bottom-nav-inner a",
+        "w": 75,
+        "x": 0,
+        "y": 783.5
+      }
+    ],
+    "height": 844,
+    "preferredCrop": null,
+    "width": 390
+  },
+  {
+    "id": "G01-C12-menu-celular",
+    "boxes": [
+      {
+        "h": 46.390625,
+        "n": 1,
+        "selector": ".sidebar-nav a[href$=\"/inicio\"]",
+        "w": 252,
+        "x": 12,
+        "y": 251.875
+      },
+      {
+        "h": 46.390625,
+        "n": 2,
+        "selector": ".sidebar-nav a[href$=\"/personal\"]",
+        "w": 252,
+        "x": 12,
+        "y": 358.265625
+      }
+    ],
+    "height": 844,
+    "preferredCrop": null,
+    "width": 390
+  }
+]

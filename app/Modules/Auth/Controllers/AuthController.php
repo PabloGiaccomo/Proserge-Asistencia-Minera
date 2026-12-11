@@ -104,7 +104,7 @@ class AuthController extends Controller
                 'id' => $rol->id,
                 'nombre' => $rol->nombre,
             ])->values(),
-            'permisos_efectivos' => PermissionMatrix::normalizeForRoles($roles->all()),
+            'permisos_efectivos' => PermissionMatrix::forUserRoles($usuario, $roles->all()),
             'scope_minas' => $usuario->scopesMina->pluck('mina_id')->values(),
         ];
     }

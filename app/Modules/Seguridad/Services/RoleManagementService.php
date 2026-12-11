@@ -13,11 +13,25 @@ use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use App\Support\Rbac\PermissionCatalog;
 use App\Support\Rbac\PermissionMatrix;
+use App\Support\Rbac\MinaScopeAccess;
 
 class RoleManagementService
 {
-    public function __construct(private readonly AdminProtectionService $adminProtection)
+    public static function allowsAdditionalAssignment(Rol $role): bool
     {
+        $name = strtoupper(trim((string) $role->nombre));
+        $permissions = PermissionMatrix::normalize($role->permisos);
+
+        return preg_match('/^(ADMIN|SUPERADMIN)(?:_COPIA(?:_\d+)?)?$/D', $name) !== 1
+            && ! in_array($name, MinaScopeAccess::ROLES_SIN_RESTRICCION, true)
+            && ! PermissionMatrix::allowsDirectAny($permissions, 'roles', ['crear', 'editar', 'actualizar', 'duplicar', 'administrar'])
+            && ! PermissionMatrix::allowsDirectAny($permissions, 'usuarios', ['asignar', 'administrar']);
+    }
+
+    public function __construct(
+        private readonly AdminProtectionService $adminProtection,
+        private readonly SpatieRoleProjection $projection,
+    ) {
     }
 
     public function ensureBaseRoles(): void
@@ -26,40 +40,53 @@ class RoleManagementService
             return;
         }
 
-        foreach (PermissionCatalog::baseRoleDefinitions() as $definition) {
-            $rol = Rol::query()->firstOrCreate(
-                ['nombre' => $definition['nombre']],
-                $this->buildCreatePayload($definition)
-            );
-
-            $updates = [];
-
-            if ($this->hasDescripcionColumn() && blank($rol->descripcion ?? null)) {
-                $updates['descripcion'] = $definition['descripcion'];
+        $definitions = PermissionCatalog::baseRoleDefinitions();
+        $existing = Rol::query()->whereIn('nombre', array_column($definitions, 'nombre'))->get()->keyBy('nombre');
+        foreach ($definitions as $definition) {
+            $rol = $existing->get($definition['nombre']);
+            if ($rol && $this->baseRoleUpdates($rol, $definition) === []) {
+                continue;
             }
 
-            if (empty($rol->permisos) || !$this->usesStructuredPermissions($rol->permisos)) {
-                $updates['permisos'] = $definition['permisos'];
-            }
-
-            if (blank($rol->estado ?? null)) {
-                $updates['estado'] = $definition['estado'];
-            }
-
-            if ($this->adminProtection->isAdminRoleName($rol->nombre)) {
-                if (json_encode(PermissionMatrix::normalize($rol->permisos ?? [])) !== json_encode(PermissionCatalog::fullAccessMatrix())) {
-                    $updates['permisos'] = PermissionCatalog::fullAccessMatrix();
+            $this->projection->mutate(function () use ($definition): void {
+                $rol = Rol::query()->firstOrCreate(
+                    ['nombre' => $definition['nombre']],
+                    $this->buildCreatePayload($definition)
+                );
+                $updates = $this->baseRoleUpdates($rol, $definition);
+                if ($updates !== []) {
+                    $rol->fill($updates)->save();
                 }
+            });
+        }
+    }
 
-                if (strtoupper((string) $rol->estado) !== 'ACTIVO') {
-                    $updates['estado'] = 'ACTIVO';
-                }
+    private function baseRoleUpdates(Rol $rol, array $definition): array
+    {
+        $updates = [];
+        if ($this->hasDescripcionColumn() && blank($rol->descripcion ?? null)) {
+            $updates['descripcion'] = $definition['descripcion'];
+        }
+
+        if (empty($rol->permisos) || !$this->usesStructuredPermissions($rol->permisos)) {
+            $updates['permisos'] = $definition['permisos'];
+        }
+
+        if (blank($rol->estado ?? null)) {
+            $updates['estado'] = $definition['estado'];
+        }
+
+        if ($this->adminProtection->isAdminRoleName($rol->nombre)) {
+            if (PermissionMatrix::normalize($rol->permisos ?? []) !== PermissionCatalog::fullAccessMatrix()) {
+                $updates['permisos'] = PermissionCatalog::fullAccessMatrix();
             }
 
-            if ($updates !== []) {
-                $rol->fill($updates)->save();
+            if (strtoupper((string) $rol->estado) !== 'ACTIVO') {
+                $updates['estado'] = 'ACTIVO';
             }
         }
+
+        return $updates;
     }
 
     public function list(): Collection
@@ -96,14 +123,14 @@ class RoleManagementService
     {
         $this->ensureBaseRoles();
 
-        return Rol::query()->create($this->buildCreatePayload($payload));
+        return $this->projection->mutate(fn (): Rol => Rol::query()->create($this->buildCreatePayload($payload)));
     }
 
     public function update(Rol $rol, array $payload): Rol
     {
         $this->ensureBaseRoles();
 
-        return DB::transaction(function () use ($rol, $payload): Rol {
+        return $this->projection->mutate(function () use ($rol, $payload): Rol {
             $lockedRol = Rol::query()->lockForUpdate()->findOrFail($rol->getKey());
             $this->adminProtection->assertRoleUpdateAllowed($lockedRol, $payload);
 
@@ -115,7 +142,7 @@ class RoleManagementService
     {
         $this->ensureBaseRoles();
 
-        return DB::transaction(function () use ($rol, $payload, $typeIds, $enabledMap, $actor): Rol {
+        return $this->projection->mutate(function () use ($rol, $payload, $typeIds, $enabledMap, $actor): Rol {
             $lockedRol = Rol::query()->lockForUpdate()->findOrFail($rol->getKey());
             $this->adminProtection->assertRoleUpdateAllowed($lockedRol, $payload);
             $before = $this->roleAuditSnapshot($lockedRol);
@@ -147,20 +174,20 @@ class RoleManagementService
 
     public function duplicate(Rol $rol): Rol
     {
-        $copy = Rol::query()->create([
+        $copy = $this->projection->mutate(fn (): Rol => Rol::query()->create([
             'id' => (string) Str::uuid(),
             'nombre' => $this->nextDuplicateName($rol->nombre),
             'permisos' => PermissionMatrix::normalize($rol->permisos ?? []),
             'estado' => 'ACTIVO',
             ...($this->hasDescripcionColumn() ? ['descripcion' => trim((string) ($rol->descripcion ?? '')) . ' (Copia)'] : []),
-        ]);
+        ]));
 
         return $this->decorate($copy);
     }
 
     public function toggle(Rol $rol): Rol
     {
-        return DB::transaction(function () use ($rol): Rol {
+        return $this->projection->mutate(function () use ($rol): Rol {
             $lockedRol = Rol::query()->lockForUpdate()->findOrFail($rol->getKey());
             $this->adminProtection->assertRoleToggleAllowed($lockedRol);
 

@@ -30,6 +30,8 @@ class RQProsergeCoverageService
             ->where('rq_mina_id', $rq->rq_mina_id)
             ->get();
 
+        $detalles->loadMissing('asignaciones');
+
         $detalleMetrics = $detalles
             ->mapWithKeys(fn (RQMinaDetalle $detalle): array => [
                 (string) $detalle->id => $this->calculateForDetalle($detalle),

@@ -8,9 +8,10 @@
         <a href="{{ url('/logistica?tab=entregas') }}">Volver a Entregas y cambios sin confirmar</a>
     </header>
     @include('epps.operations.messages')
+    @if(data_get($payload, 'destination.mine_name'))<p>Unidad minera de destino: <strong>{{ data_get($payload, 'destination.mine_name') }}</strong></p>@endif
     <section class="epp-operation-card">
         <h2>{{ $payload['worker']['name'] }}</h2>
-        <p>Documento: {{ $payload['worker']['document'] }} · Fecha: {{ $payload['date'] }}</p>
+        <p>Documento: {{ $payload['worker']['document'] }}@if($operation->tipo !== 'ENTREGA') · Fecha: {{ $payload['date'] }}@endif</p>
         @if(!empty($payload['input']['_epp_replaces_entrega_id']))<p>Este registro confirmara el cambio de la entrega anterior. Motivo: {{ $payload['input']['_epp_replacement_motivo'] ?? '' }}</p>@endif
         @if($operation->tipo === 'DEVOLUCION')<p>Movimiento: {{ str_replace('_', ' ', $payload['input']['estado'] ?? 'DEVOLUCION') }}. Motivo: {{ $payload['input']['motivo_cambio'] ?? $payload['input']['observacion'] ?? '' }}</p>@endif
         <h2>Articulos incluidos en esta firma ({{ count($payload['details']) }})</h2>
@@ -18,6 +19,7 @@
         @foreach($payload['details'] as $detail)
             <article class="epp-operation-card" data-epp-signing-item>
             <h3>{{ $detail['snapshot']['real']['nombre'] }}</h3>
+            @if($deliveryDate = \App\Modules\Epps\Support\EppDeliveryDate::fromSignedLine($payload, $detail))<p>Fecha de entrega: {{ $deliveryDate->format('d/m/Y') }}</p>@endif
             <p>Cantidad: {{ $detail['processed_quantity'] }} · Talla: {{ $detail['size'] ?: 'No aplica' }} · Color: {{ $detail['color'] ?: 'No aplica' }}</p>
             @if($payload['return_selection'] ?? false)<p>Saldo anterior: {{ $detail['snapshot']['saldo_anterior'] }} · Saldo restante: {{ $detail['snapshot']['saldo_restante'] }}</p>@endif
             @foreach($detail['attributes'] as $name => $value)<p>{{ $name }}: {{ $value }}</p>@endforeach

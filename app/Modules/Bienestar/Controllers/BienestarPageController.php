@@ -97,14 +97,17 @@ class BienestarPageController extends Controller
 
         $hoy = Carbon::today()->toDateString();
         $resumenActivosHoy = PersonalBloqueo::query()
-            ->visiblesEnRango($hoy, $hoy);
+            ->visiblesEnRango($hoy, $hoy)
+            ->selectRaw('COUNT(*) AS aggregate, COUNT(CASE WHEN tipo = ? THEN 1 END) AS descanso_medico, COUNT(CASE WHEN tipo = ? THEN 1 END) AS vacaciones, COUNT(CASE WHEN tipo = ? THEN 1 END) AS gestacion, COUNT(CASE WHEN tipo = ? THEN 1 END) AS restriccion', [
+                'descanso_medico', 'vacaciones', 'gestacion', 'restriccion_temporal',
+            ])->first();
 
         $resumen = [
-            'total_activos_hoy' => (clone $resumenActivosHoy)->count(),
-            'descanso_medico_hoy' => (clone $resumenActivosHoy)->where('tipo', 'descanso_medico')->count(),
-            'vacaciones_hoy' => (clone $resumenActivosHoy)->where('tipo', 'vacaciones')->count(),
-            'gestacion_hoy' => (clone $resumenActivosHoy)->where('tipo', 'gestacion')->count(),
-            'restriccion_hoy' => (clone $resumenActivosHoy)->where('tipo', 'restriccion_temporal')->count(),
+            'total_activos_hoy' => (int) $resumenActivosHoy->aggregate,
+            'descanso_medico_hoy' => (int) $resumenActivosHoy->descanso_medico,
+            'vacaciones_hoy' => (int) $resumenActivosHoy->vacaciones,
+            'gestacion_hoy' => (int) $resumenActivosHoy->gestacion,
+            'restriccion_hoy' => (int) $resumenActivosHoy->restriccion,
             'trabajadores_no_disponibles_periodo' => $bloqueos->pluck('personal_id')->unique()->count(),
             'bloqueos_en_periodo' => $bloqueos->count(),
         ];

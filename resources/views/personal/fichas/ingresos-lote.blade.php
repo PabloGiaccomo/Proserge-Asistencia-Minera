@@ -10,7 +10,7 @@
 <div class="module-page ingreso-lote">
     <div class="page-header">
         <h1 class="page-title">Revisión de fichas seleccionadas</h1>
-        <p class="page-subtitle">Abre cada ficha, confirma que la revisaste y acepta las que estén listas.</p>
+        <p class="page-subtitle">Marca las fichas que ya revisaste y acepta las que estén listas.</p>
         <div class="ingreso-lote-actions">
             <a class="btn btn-outline" href="{{ route('personal.fichas.temporales', $filters) }}">Volver a Ingresos</a>
             @if($canUploadContracts)
@@ -21,27 +21,37 @@
     @if($batch['vencido'])
         <div class="alert alert-warning">La revisión venció. Puedes consultar sus resultados y preparar otro lote desde Ingresos.</div>
     @endif
-    <div class="card">
-        <div class="card-body">
+    <div class="card ingreso-lote-list">
+        <div>
             @foreach($batch['filas'] as $row)
                 <section class="ingreso-lote-row" id="fila-{{ $row['id'] }}">
-                    <strong>{{ $row['trabajador'] }} · {{ $row['proposito'] === 'ACTUALIZACION' ? 'Actualización' : 'Alta' }}</strong>
-                    @if($row['fecha_inicio_contrato'])
-                        <div>Periodo del contrato {{ $row['fecha_inicio_contrato'] }} a {{ $row['fecha_fin_contrato'] ?: 'fecha abierta' }}</div>
-                    @endif
-                    <p data-fila-status>{{ $row['mensaje'] ?: 'Pendiente de confirmación.' }}</p>
+                    <div class="ingreso-lote-row-header">
+                        <div>
+                            <strong>{{ $row['trabajador'] }}</strong>
+                            <div class="ingreso-lote-meta">
+                                {{ $row['proposito'] === 'ACTUALIZACION' ? 'Actualización' : 'Alta' }}
+                                @if($row['fecha_inicio_contrato'])
+                                    · Contrato {{ $row['fecha_inicio_contrato'] }} a {{ $row['fecha_fin_contrato'] ?: 'fecha abierta' }}
+                                @endif
+                            </div>
+                        </div>
+                        <div class="ingreso-lote-row-actions">
+                            <a href="{{ route('personal.ingresos.show', $row['ingreso_id']) }}" target="_blank" rel="noopener noreferrer">Abrir ficha en otra pestaña</a>
+                            @if(!$batch['vencido'] && $row['estado'] === 'LISTA')
+                                <label class="ingreso-lote-check">
+                                    <input type="checkbox" data-fila-confirmar="{{ $row['id'] }}">
+                                    <span>Revisé esta ficha</span>
+                                </label>
+                            @endif
+                        </div>
+                    </div>
+                    <p class="ingreso-lote-meta" data-fila-status @if(!$row['mensaje'] && !$batch['vencido']) hidden @endif>{{ $row['mensaje'] ?: 'Pendiente de confirmación.' }}</p>
                     @if(!$batch['vencido'] && $row['estado'] === 'LISTA')
                         <details data-fila-review="{{ $row['id'] }}">
                             <summary>Revisar datos aquí</summary>
                             <div data-fila-details></div>
                         </details>
                     @endif
-                    <div class="ingreso-lote-actions">
-                        <a class="btn btn-outline btn-sm" href="{{ route('personal.ingresos.show', $row['ingreso_id']) }}" target="_blank" rel="noopener noreferrer">Abrir ficha en otra pestaña</a>
-                        @if(!$batch['vencido'] && $row['estado'] === 'LISTA')
-                            <label><input type="checkbox" data-fila-confirmar="{{ $row['id'] }}" disabled> Revisé esta ficha</label>
-                        @endif
-                    </div>
                 </section>
             @endforeach
         </div>
@@ -54,15 +64,6 @@
     @endif
     <p id="ingreso-lote-status" role="status" tabindex="-1"></p>
 </div>
-<style>
-    .ingreso-lote-row { padding: .75rem 0; border-bottom: 1px solid var(--border-color, #d8e0e8); overflow-wrap: anywhere; }
-    .ingreso-lote-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; margin: .6rem 0; }
-    .ingreso-lote button:disabled { opacity: .45; cursor: default; }
-    .ingreso-lote-review-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); gap: .75rem; margin: .75rem 0; }
-    .ingreso-lote-review-grid div { overflow-wrap: anywhere; }
-    .ingreso-lote-review-grid dt { font-weight: 650; }
-    .ingreso-lote-review-grid dd { margin: 0; }
-</style>
 @if(!$batch['vencido'])
 <script>
 (() => {
@@ -74,11 +75,12 @@
     let busy = false;
     function update() {
         const count = selected().length;
-        confirm.textContent = count ? 'Aceptar ' + count + ' revisadas' : 'Aceptar revisadas';
+        confirm.textContent = count === 1 ? 'Aceptar 1 revisada'
+            : count ? 'Aceptar ' + count + ' revisadas' : 'Aceptar revisadas';
         confirm.disabled = busy || !count;
         confirm.hidden = !checks.some(check => check.isConnected);
         refresh.disabled = busy;
-        for (const check of checks) check.disabled = busy || !check.dataset.reviewLoaded;
+        for (const check of checks) check.disabled = busy;
     }
     async function request(url, data = null) {
         const response = await fetch(url, {
@@ -92,7 +94,11 @@
     }
     function display(row) {
         const section = document.getElementById('fila-' + row.id);
-        if (row.mensaje) section.querySelector('[data-fila-status]').textContent = row.mensaje;
+        if (row.mensaje) {
+            const message = section.querySelector('[data-fila-status]');
+            message.textContent = row.mensaje;
+            message.hidden = false;
+        }
         if (row.estado !== 'LISTA') section.querySelector('[data-fila-confirmar]')?.closest('label').remove();
     }
     for (const details of document.querySelectorAll('[data-fila-review]')) {
@@ -146,9 +152,6 @@
                     holder.append(section);
                 }
                 details.dataset.loaded = '1';
-                const check = checks.find(check => check.dataset.filaConfirmar === details.dataset.filaReview);
-                check.dataset.reviewLoaded = '1';
-                update();
             } catch (error) {
                 holder.textContent = error.message + ' ';
                 const retry = document.createElement('button');
@@ -171,7 +174,7 @@
     }
     for (const check of checks) check.addEventListener('change', update);
     confirm.addEventListener('click', async () => {
-        if (busy) return;
+        if (busy || confirm.disabled) return;
         const ids = selected().map(check => check.dataset.filaConfirmar);
         busy = true;
         update();
@@ -205,6 +208,7 @@
             status.focus();
         }
     });
+    update();
 })();
 </script>
 @endif

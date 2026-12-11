@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\User;
+use App\Modules\Seguridad\Models\SpatieUsuario;
 
 return [
 
@@ -42,6 +43,10 @@ return [
             'driver' => 'session',
             'provider' => 'users',
         ],
+        'proserge' => [
+            'driver' => 'session',
+            'provider' => 'spatie_usuarios',
+        ],
     ],
 
     /*
@@ -65,6 +70,10 @@ return [
         'users' => [
             'driver' => 'eloquent',
             'model' => env('AUTH_MODEL', User::class),
+        ],
+        'spatie_usuarios' => [
+            'driver' => 'eloquent',
+            'model' => SpatieUsuario::class,
         ],
 
         // 'users' => [

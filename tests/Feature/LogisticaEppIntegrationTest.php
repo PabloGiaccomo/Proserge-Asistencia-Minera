@@ -187,7 +187,9 @@ class LogisticaEppIntegrationTest extends TestCase
             ->assertSee('Tipo de movimiento')
             ->assertSee('Fecha desde')
             ->assertSee('Fecha hasta')
-            ->assertSee('Agregar otro EPP')
+            ->assertSee('Buscar EPP')
+            ->assertSee('EPP seleccionados')
+            ->assertDontSee('Agregar otro EPP')
             ->assertSee('data-epp-filter-toggle', false)
             ->assertSee('aria-controls="eppFilterBody"', false)
             ->assertSee('Catalogo de EPP');
@@ -204,7 +206,7 @@ class LogisticaEppIntegrationTest extends TestCase
         $response
             ->assertOk()
             ->assertSee('id="kardexPersonalSearch"', false)
-            ->assertSee('data-personal-search-url="/epps/personal/buscar"', false)
+            ->assertSee('data-personal-search-url="/epps/kardex/trabajadores"', false)
             ->assertSee('data-kardex-detail-url="/epps/kardex"', false)
             ->assertSee('data-kardex-download-url="/epps/kardex/verificable/descargar"', false);
     }
@@ -247,7 +249,7 @@ class LogisticaEppIntegrationTest extends TestCase
 
         $this
             ->withSession($session)
-            ->getJson(route('epps.personal.buscar', [
+            ->getJson(route('epps.kardex.workers', [
                 'q' => 'jaime edgar',
                 'limit' => 10,
             ]))

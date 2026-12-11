@@ -6,7 +6,7 @@ const origin = 'http://127.0.0.1:8476';
 const key = '09000000-0000-4000-8000-00000000000';
 const lot = key + '1';
 const config = { encoding: 'utf8', env: { ...process.env, APP_URL: origin } };
-const render = name => execFileSync('php', ['tests/Browser/render-rrhh-batches.php', name], config);
+const render = (name, ...args) => execFileSync('php', ['tests/Browser/render-rrhh-batches.php', name, ...args], config);
 const contracts = '/personal/contratos/firmados';
 const contractLot = contracts + '/lotes/' + lot;
 const ingresos = '/personal/ingresos/lotes';
@@ -17,11 +17,11 @@ const windows = [{width: 390, height: 844}, {width: 1440, height: 1000}];
     const pages = {
         contracts: render('contratos'),
         review: render('revision'),
-        inbox: '<button id="review-ingreso-batch">Revisar seleccionadas</button>'
-            + '<label><input type="checkbox" data-ingreso-batch="' + key + '4" data-nombre="Alta de prueba" data-proposito="ALTA">Alta</label>'
-            + '<label><input type="checkbox" data-ingreso-batch="' + key + '5" data-nombre="Actualización de prueba" data-proposito="ACTUALIZACION">Actualización</label>'
-            + render('bandeja'),
+        inbox: render('bandeja'),
     };
+    const results = Object.fromEntries(['', 'MORALES', '10000101', 'SIN COINCIDENCIAS'].map(query => [
+        query, JSON.parse(render('bandeja-resultados', query)),
+    ]));
     const browser = await chromium.launch({ channel: 'chrome', headless: true });
     try {
         for (const viewport of windows) {
@@ -69,9 +69,16 @@ const windows = [{width: 390, height: 844}, {width: 1440, height: 1000}];
                     for (const row of uploadRows) Object.assign(row, { estado: 'GUARDADO', listo: false, mensaje: 'PDF guardado.' });
                     return route.fulfill({ json: { resultados: uploadRows } });
                 }
-                if (path === '/personal/fichas/temporales') return route.fulfill({ contentType: 'text/html; charset=utf-8', body: pages.inbox });
+                if (path === '/personal/fichas/temporales') {
+                    const query = new URL(request.url()).searchParams.get('q') || '';
+                    if (query === 'ERROR DE PRUEBA') return route.fulfill({status: 503});
+                    return request.headers().accept === 'application/json'
+                        ? route.fulfill({json: results[query]})
+                        : route.fulfill({contentType: 'text/html; charset=utf-8', body: pages.inbox});
+                }
                 if (path === ingresos && method === 'POST') {
                     const [alta, update] = request.postDataJSON().filas;
+                    assert.deepEqual(request.postDataJSON().filas.map(row => row.ingreso_id), [key + '4', key + '5']);
                     assert.equal(alta.fecha_inicio_contrato, '2026-11-04');
                     assert.equal(update.fecha_inicio_contrato, null);
                     return route.fulfill({ status: 201, json: { id: lot } });
@@ -94,7 +101,10 @@ const windows = [{width: 390, height: 844}, {width: 1440, height: 1000}];
                     } });
                 }
                 if (path === review + '/confirmar') {
-                    const result = reviewRows.filter(row => request.postDataJSON().filas.includes(row.id));
+                    const payload = request.postDataJSON();
+                    assert.equal(payload.revisado, true);
+                    assert.deepEqual(payload.filas, requestLost ? [key + '3'] : [key + '2']);
+                    const result = reviewRows.filter(row => payload.filas.includes(row.id));
                     if (!requestLost) {
                         requestLost = true;
                         Object.assign(result[0], { estado: 'ACEPTADA', mensaje: 'Ficha agregada.' });
@@ -134,15 +144,68 @@ const windows = [{width: 390, height: 844}, {width: 1440, height: 1000}];
             await page.screenshot({path: require('node:path').join(require('node:os').tmpdir(), 'proserge-rrhh-contratos-' + viewport.width + '.png'), fullPage: true});
 
             await page.goto(origin + '/personal/fichas/temporales?estado=FICHA_RECIBIDA');
-            await page.getByLabel('Alta', { exact: true }).check();
-            await page.getByLabel('Actualización', { exact: true }).check();
+            const alta = page.getByRole('checkbox', { name: /Seleccionar ficha de MORALES/ });
+            const actualizacion = page.getByRole('checkbox', { name: /Seleccionar ficha de RUIZ/ });
+            const filter = async query => {
+                await page.getByRole('textbox', { name: 'Buscar', exact: true }).fill(query);
+                await page.getByRole('button', { name: 'Filtrar', exact: true }).click();
+                await page.waitForURL(url => (url.searchParams.get('q') || '') === query);
+            };
+            const inbox = page.locator('[data-ingresos-inbox]');
+            const firstRow = inbox.locator('tbody tr').first();
+            await inbox.screenshot({path: require('node:path').join(require('node:os').tmpdir(), 'proserge-ingresos-bandeja-' + viewport.width + '.png')});
+            assert.equal(await inbox.locator('tbody tr').count(), 6);
+            const rowHeight = (await firstRow.boundingBox()).height;
+            assert.ok(rowHeight <= (viewport.width === 390 ? 170 : 58), 'Altura de fila a ' + viewport.width + ' px: ' + rowHeight);
+            const checkPosition = await alta.boundingBox();
+            const namePosition = await firstRow.locator('.ingresos-worker-cell strong').boundingBox();
+            assert.ok(checkPosition.x < namePosition.x && Math.abs(checkPosition.y - namePosition.y) < 18);
+            assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+
+            await filter('MORALES');
+            await inbox.locator('summary[aria-label^="Más acciones para MORALES"]').click();
+            await inbox.getByRole('button', { name: 'Ficha errónea' }).click();
+            await page.getByRole('dialog').getByRole('button', { name: 'Cancelar', exact: true }).click();
+            await alta.check();
+            assert.equal(new URL(page.url()).searchParams.get('q'), 'MORALES');
+            await filter('10000101');
+            await page.getByText('1 fuera del filtro actual').waitFor();
+            await actualizacion.check();
+            assert.equal(new URL(page.url()).searchParams.get('q'), '10000101');
+            await page.getByRole('textbox', { name: 'Buscar', exact: true }).fill('ERROR DE PRUEBA');
+            await page.getByRole('button', { name: 'Filtrar', exact: true }).click();
+            await page.getByText('No se pudo actualizar el listado.', {exact: false}).waitFor();
+            assert.equal(await actualizacion.isChecked(), true);
+            assert.equal(await page.getByRole('button', { name: 'Revisar seleccionadas (2)' }).isEnabled(), true);
+            await filter('SIN COINCIDENCIAS');
+            await page.getByText('2 fuera del filtro actual').waitFor();
+            await page.getByText('No hay fichas recibidas con esos filtros.').waitFor();
+            await filter('MORALES');
+            assert.equal(await alta.isChecked(), true);
+            await filter('10000101');
+            assert.equal(await actualizacion.isChecked(), true);
+            await page.getByRole('button', { name: 'Revisar seleccionadas (2)' }).click();
+            await page.getByRole('button', { name: /Quitar RUIZ/ }).click();
+            await page.getByRole('button', { name: 'Volver a la selección' }).click();
+            assert.equal(await actualizacion.isChecked(), false);
+            await actualizacion.check();
+
+            await filter('');
+            assert.equal(await alta.isChecked(), true);
+            assert.equal(await actualizacion.isChecked(), true);
             await page.getByRole('button', { name: 'Revisar seleccionadas (2)' }).click();
             await page.getByLabel('Fecha de inicio común').fill('2026-11-04');
             await page.getByRole('button', { name: 'Copiar fechas a las altas' }).click();
             await page.getByRole('button', { name: 'Ver fichas por confirmar' }).click();
             await page.waitForURL(origin + review + '?estado=FICHA_RECIBIDA');
             const checks = page.getByLabel('Revisé esta ficha');
-            assert.equal(await checks.first().isDisabled(), true);
+            assert.equal(await checks.first().isEnabled(), true);
+            const firstReviewRow = page.locator('.ingreso-lote-row').first();
+            assert.ok((await firstReviewRow.boundingBox()).height <= (viewport.width === 390 ? 112 : 72));
+            await checks.first().check();
+            await checks.first().uncheck();
+            assert.equal(await page.getByRole('button', { name: 'Aceptar revisadas', exact: true }).isDisabled(), true);
+            await page.screenshot({path: require('node:path').join(require('node:os').tmpdir(), 'proserge-ingresos-revision-compacta-' + viewport.width + '.png'), fullPage: true});
             for (const details of await page.locator('[data-fila-review]').all()) {
                 await details.locator('summary').click();
                 await details.getByText(/^(Propuesto · )?nuevo@example\.test$/).waitFor();
@@ -151,13 +214,14 @@ const windows = [{width: 390, height: 844}, {width: 1440, height: 1000}];
             assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
             await page.screenshot({path: require('node:path').join(require('node:os').tmpdir(), 'proserge-rrhh-comparacion-' + viewport.width + '.png'), fullPage: true});
             await checks.first().check();
-            await checks.nth(1).check();
-            await page.getByRole('button', { name: 'Aceptar 2 revisadas' }).click();
+            await page.getByRole('button', { name: 'Aceptar 1 revisada', exact: true }).click();
             await page.getByText(/La solicitud se interrumpió/).waitFor();
             await page.getByRole('button', { name: 'Consultar resultado' }).click();
             await page.getByText('Fichas aceptadas en este lote: 1.').waitFor();
             assert.equal(await checks.count(), 1);
-            await page.getByRole('button', { name: 'Aceptar 1 revisadas' }).click();
+            assert.equal(await checks.first().isChecked(), false);
+            await checks.first().check();
+            await page.getByRole('button', { name: 'Aceptar 1 revisada', exact: true }).click();
             await page.getByText('Fichas aceptadas en este lote: 2.').waitFor();
             assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
             await page.screenshot({path: require('node:path').join(require('node:os').tmpdir(), 'proserge-rrhh-ingresos-' + viewport.width + '.png'), fullPage: true});

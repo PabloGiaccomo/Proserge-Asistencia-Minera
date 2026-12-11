@@ -1,4 +1,10 @@
-export function createPersonalLiveResults({ fetchResults = fetch, onResults, onBusy = () => {}, onError = () => {} }) {
+export function createPersonalLiveResults({
+    fetchResults = fetch,
+    onResults,
+    onBusy = () => {},
+    onError = () => {},
+    isValidResult = result => Boolean(result?.pagination),
+}) {
     let controller;
     let revision = 0;
 
@@ -22,7 +28,7 @@ export function createPersonalLiveResults({ fetchResults = fetch, onResults, onB
             if (!response.ok || response.redirected) throw new Error('No se pudo actualizar el listado. Reintenta la busqueda o revisa tu sesion.');
             const result = await response.json();
             if (requestRevision !== revision) return;
-            if (typeof result.html !== 'string' || !result.pagination) throw new Error('No se pudo actualizar el listado. Intenta nuevamente.');
+            if (typeof result?.html !== 'string' || !isValidResult(result)) throw new Error('No se pudo actualizar el listado. Intenta nuevamente.');
             onResults(result, url);
         } catch (error) {
             if (requestRevision === revision && error.name !== 'AbortError') failure = error.message;

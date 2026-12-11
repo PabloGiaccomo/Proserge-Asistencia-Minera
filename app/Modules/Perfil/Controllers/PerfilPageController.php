@@ -50,17 +50,6 @@ class PerfilPageController extends WebPageController
             return null;
         }
 
-        $rows = $this->evaluaciones->list($usuario, ['trabajador_id' => $usuario->personal->id]);
-        if ($rows === null) {
-            return null;
-        }
-        $rows = $rows->where('estado_revision', 'VALIDA');
-        $average = $rows->whereBetween('total', [0, 20])->avg('total');
-
-        return [
-            'total' => $rows->count(),
-            'promedio' => $average === null ? 'Sin puntaje' : number_format($average, 2, '.', ''),
-            'ultima' => $rows->first()?->fecha?->format('d/m/Y'),
-        ];
+        return $this->evaluaciones->summaryForWorker($usuario, $usuario->personal->id);
     }
 }

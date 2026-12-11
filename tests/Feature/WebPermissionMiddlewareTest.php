@@ -935,7 +935,7 @@ class WebPermissionMiddlewareTest extends TestCase
 
         $this
             ->withSession($this->sessionForPermissionUser($viewerUserId))
-            ->get(route('usuarios.index'))
+            ->get(route('usuarios.index', ['search' => DB::table('usuarios')->where('id', $targetUserId)->value('email')]))
             ->assertOk()
             ->assertSee(route('usuarios.show', $targetUserId), false)
             ->assertDontSee(route('usuarios.edit', $targetUserId), false);

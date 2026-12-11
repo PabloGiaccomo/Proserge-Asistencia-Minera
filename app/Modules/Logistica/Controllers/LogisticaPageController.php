@@ -7,6 +7,7 @@ use App\Models\Personal;
 use App\Models\RQMinaActividadTransporte;
 use App\Models\RQMinaActividadTransporteEvento;
 use App\Models\Usuario;
+use App\Modules\Epps\Services\EppScopeService;
 use App\Modules\Epps\Services\EppService;
 use App\Modules\Logistica\Services\LogisticaDashboardService;
 use App\Modules\ParadaHerramientas\Services\ParadaHerramientaService;
@@ -81,7 +82,7 @@ class LogisticaPageController extends WebPageController
                 'fecha_hasta' => $request->query('fecha_hasta'),
                 'per_page' => $request->query('per_page'),
             ], $eppActor);
-            $data['eppModule']['workerFilterChip'] = $this->workerFilterChip($workerSearch);
+            $data['eppModule']['workerFilterChip'] = $this->workerFilterChip($workerSearch, $usuario);
         }
 
         if ($data['canViewHerramientas']) {
@@ -260,17 +261,15 @@ class LogisticaPageController extends WebPageController
         abort(403, 'No tienes acceso a la mina de este requerimiento de transporte.');
     }
 
-    private function workerFilterChip(string $value): ?array
+    private function workerFilterChip(string $value, Usuario $usuario): ?array
     {
         if ($value === '') {
             return null;
         }
 
-        $worker = Personal::query()
+        $worker = app(EppScopeService::class)->scopeReadableWorkers(Personal::query(), $usuario)
             ->select(['id', 'nombre_completo', 'dni', 'numero_documento'])
-            ->where('id', $value)
-            ->orWhere('dni', $value)
-            ->orWhere('numero_documento', $value)
+            ->where(fn ($query) => $query->where('id', $value)->orWhere('dni', $value)->orWhere('numero_documento', $value))
             ->first();
 
         if (! $worker) {

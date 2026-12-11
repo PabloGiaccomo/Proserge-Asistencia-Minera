@@ -1,0 +1,37 @@
+# Prompt 01: Inicio
+
+Elabora el manual de usuario de Proserge **01 - Inicio** para usuarios con acceso a inicio. Está dirigido a personas con poca experiencia digital: usa español sencillo, trato respetuoso, una acción por paso, etiquetas exactas y comprobaciones visibles.
+
+Trabaja en C:\proserge_app. Lee AGENTS.md, docs/CODEX_CONTEXT.md, docs/manuales-usuario/PLAN_MAESTRO.md y docs/manuales-usuario/ESTANDAR_REDACCION.md. Aplica ese estándar completo. Consulta los mapas y el grafo existente como orientación y verifica lo crítico en rutas, vistas, servicios y pruebas. Conserva los cambios ajenos.
+
+**Guías relacionadas o previas:** 00.
+
+**Contenido que debes desarrollar:**
+
+Prepara BOTONES_Y_CONTROLES.md con todos los botones, enlaces de acción, iconos, pestañas y controles de estas pantallas. Para cada uno explica ubicación, utilidad, cuándo usarlo, requisitos, pasos y resultado; compruébalo y asocia una captura. Incluye menús, modales, filas y celular. Entrega esta guía en su propio PDF con sus capturas; trabaja una guía por vez.
+
+1. Reconocer bienvenida, fecha, rol y tarjetas visibles.
+2. Entender que la visibilidad de las tarjetas y la del menú dependen de permisos distintos.
+3. Entrar a los módulos desde el menú lateral.
+4. Comprender qué significa no tener tarjetas disponibles.
+5. Abrir los tableros desde las tarjetas, comprobar sus filtros, tablas y enlaces, y regresar con **Volver a Inicio**. Incluir el detalle de parada de RQ Mina.
+
+**Regla o límite que debes comprobar especialmente:**
+La versión local de noviembre muestra tarjetas enlazadas a tableros web bajo `/inicio/dashboards`. El PDF previo explica una versión de tarjetas descriptivas. Verifica cuáles aparecen según permiso, actualiza el recorrido y reconstruye las capturas. Revisa `tests/Browser/home-dashboards.cjs` y `docs/INICIO_DASHBOARDS.md`.
+
+**Fuentes iniciales; confirma que siguen vigentes al redactar:**
+
+- app/Modules/Personal/Controllers/PersonalPageController.php
+- resources/views/personal/home.blade.php
+- app/Modules/Dashboard
+- routes/web.php
+
+Por cada tarea explica quién puede hacerla, qué necesita, cómo entrar desde una pantalla reconocible, qué botón pulsar, qué escribir, qué revisar antes de confirmar, cómo saber que terminó y cómo actuar ante un bloqueo. Incluye tabla de campos cuando ayude, estados con siguiente acción, errores frecuentes y un ejemplo ficticio. Separa las instrucciones de cada público cuando sus acciones difieran.
+
+Comprueba recorridos en un entorno de demostración con datos ficticios y el perfil adecuado, si está disponible. Las capturas deben corresponder al sistema real; no inventes botones, acceso por menú, guardado automático, datos ni pantallas. Una función solo de API o deshabilitada no es un procedimiento disponible para el usuario. Registra discrepancias y versión comprobada. No modifiques reglas ni datos reales para documentar.
+
+**Práctica mínima:** Localizar el módulo que corresponde a una tarea y explicar qué hacer si no aparece.
+
+Crea docs/manuales-usuario/guias/01-inicio/ con MANUAL.md, GUIA_RAPIDA.md, CAPTURAS_PENDIENTES.md y EVIDENCIAS.md; guarda capturas comprobadas en imagenes/. Si falta acceso al navegador, a una cuenta de prueba o a un dato organizativo, completa el borrador verificable y deja el pendiente identificado sin afirmar que el manual está listo para publicar.
+
+Prepara Word editable, PDF y guía rápida en PDF en outputs/manuales-usuario/01-inicio/ solo después de completar la validación de contenido y capturas. Revisa visualmente esos archivos. Al terminar informa qué entregaste, qué comprobaste realmente y qué falta para publicar.

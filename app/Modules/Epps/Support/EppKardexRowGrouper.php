@@ -39,7 +39,7 @@ final class EppKardexRowGrouper
                 continue;
             }
             $batch = $event['batch_id'] ?? null;
-            $key = json_encode([$event['date'], $event['code'], $batch ?: 'unidentified-'.($sequence++)]);
+            $key = json_encode([$event['date'], $event['code'], $event['mina_destino_id'] ?? null, $batch ?: 'unidentified-'.($sequence++)]);
             $column = $event['column_key'];
             $offset = $groups[$key]['quantities'][$column] ?? 0;
             $end = $offset + $quantity;
